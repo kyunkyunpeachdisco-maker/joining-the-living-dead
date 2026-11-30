@@ -556,6 +556,7 @@ select{-webkit-appearance:none;appearance:none;background-color:#0f1013;color:#e
 <aside id="drawer" hidden><button class="edgetab" id="mapTab">地図</button><div id="drawerBody"></div></aside>
 <aside id="fbDrawer" hidden><button class="edgetab" id="fbTab">通信</button><div id="fbBody"></div></aside>
 <main id="main"></main>
+<script src="keygate.js"></script>
 <script>
 'use strict';
 
@@ -614,7 +615,7 @@ const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length 
 const openIds = () => CHAR_IDS.filter(bookOpen);
 const APP_VERSION = '__APP_VERSION__';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
-const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-11-28 11:42 5829b87';
+const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-11-30 03:29 40f17c6';
 const EMBED = /*EMBED*/null/*EMBED*/;
 const GAME_REPO = 'kyunkyunpeachdisco-maker/joining-the-living-dead', FEEDBACK_KINDS = ['文章', '選択肢', '不具合', '追加の案', 'その他'];
 const BOOKS = {};
@@ -8635,7 +8636,7 @@ let packPanel = false, linkPanel = false, screenBack = null; // screenBack：タ
 let ghNameOpen = false, ghPatDraft = ''; // ghPatDraft：貼ったトークンを、連携が済むまで、画面の描き直しをまたいで持っておく（保存はしない）
 async function ghSaveClick(){
   const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
-  const pat = val('ghPatIn') || ghPatDraft || ghPat(); ghPatDraft = val('ghPatIn') || ghPatDraft; let slug = repoSlug(val('ghRepoIn')), pub = repoSlug(val('ghPubIn'));
+  const pat = val('ghPatIn') || ghPatDraft || ghPat(); ghPatDraft = (ghKg && val('ghPatIn') === ghKg.pat ? '' : val('ghPatIn')) || ghPatDraft; let slug = repoSlug(val('ghRepoIn')), pub = repoSlug(val('ghPubIn'));
   if(!pat){ ghNote = 'トークンを貼ってください。'; render(); return; }
   if(pub && pub === slug){ ghNote = '公開用には、作業用とは別のリポジトリを指定してください。'; ghNameOpen = true; render(); return; }
   if(!slug){
@@ -8652,8 +8653,31 @@ async function ghSaveClick(){
   store.set('gh-repo', slug); store.set('gh-pat', pat); store.set('gh-own', slug); if(pub) store.set('pub-repo', pub); else store.remove('pub-repo');
   ghNameOpen = false; ghPatDraft = ''; ghNote = '連携しました。'; render();
 }
+// キー・ターミナル（同じ github.io に置く、トークンの登録簿。keygate.js で読む）：自分の作品で、まだトークンを入れていなければ、画面を開いたときに、登録してある作業用リポジトリとトークンを欄に入れておく（保存は［連携する］で）
+// ほかの人の作品・部屋では入れない。トークンは画面の文と HTML に出さず、描いたあとで欄に入れる（ghKgFill）
+let ghKg = null; // 開いている画面で入れるもの { repo, pat, saved:作業用リポジトリは設定済みか, repoIn:作業用の欄にも入れるか }。false は入れない、null はまだ見ていない（画面を閉じたら null に戻す）
+function ghKgGet(){
+  if(ghKg !== null) return ghKg;
+  ghKg = false;
+  if(!window.keygate || EMBED || room || work || ghPat()) return ghKg;
+  try {
+    const saved = store.get('gh-repo', ''), repo = saved || keygate.findRepo('joining-the-living-dead'), pat = repo && keygate.getToken(repo, 'owner-rw');
+    if(pat) ghKg = { repo, pat, saved:!!saved, repoIn:!saved && !/\/joining-the-living-dead-work$/i.test(repo) }; // 標準の名前なら欄は空のまま（［連携する］の自動検出で、公開用も見つかる）
+  } catch(e){}
+  return ghKg;
+}
+function ghKgFill(){
+  const p = document.getElementById('ghPatIn');
+  if(!p || !linkPanel || room){ ghKg = null; return; }
+  const kg = ghKgGet(); if(!kg || ghPat()) return;
+  if(!p.value && !ghPatDraft) p.value = kg.pat;
+  p.oninput = () => { ghKg = false; }; // 自分で貼り直したら、入れ直さない
+  const r = document.getElementById('ghRepoIn');
+  if(r){ if(kg.repoIn && !r.value) r.value = kg.repo; r.oninput = () => { kg.repoIn = false; }; }
+}
 function linkPanelHtml(){
   const repo = ghRepo(), pub = store.get('pub-repo', ''), esc = t => escText(t).replace(/"/g, '&quot;'), on = ghLinked();
+  const kg = ghKgGet() && !ghPat() ? ghKg : null, kgUse = !!window.keygate && !EMBED && !room && !work;
   const pick = rows => '<table class="pick">' + rows.map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('') + '</table>';
   return '<div class="scr"><h2 class="scr-h">リポジトリの設定</h2>'
     + '<p class="scr-lead">設定すると、編集内容の自動保存・画像の添付・リンク公開・AI 執筆が使えるようになります。</p><p class="scr-lead" style="font-size:13px;color:var(--dim)">リポジトリは GitHub 上の保存場所、トークンは書き込み用の鍵です（GitHub は無料で使えます）。</p>'
@@ -8667,10 +8691,12 @@ function linkPanelHtml(){
       + '<a class="go" href="https://github.com/settings/personal-access-tokens/new?name=joining-the-living-dead" target="_blank" rel="noopener">GitHub でトークンを作る</a></div>'
     + '<div class="step"><div class="n">手順 3</div><h3>トークンを貼る</h3>'
       + '<p>コピーしたトークンを貼って「連携する」を押すと、手順 1 で作ったリポジトリを自動で検出して連携します。</p>'
+      + (kgUse ? '<p style="font-size:13px;color:var(--dim)">トークンを<a href="' + esc(keygate.setupUrl({ app:'joining-the-living-dead', role:'owner-rw', back:location.origin + location.pathname })) + '" target="_blank" rel="noopener">キー・ターミナル</a>に登録しておくと、ここに入った状態で開きます（期限もそこで見張れます）。</p>' : '')
+      + (kg ? '<div class="note">キー・ターミナルに登録してある' + (!kg.saved ? '作業用リポジトリ（' + escText(kg.repo) + '）とトークンを入れました。' + (kg.repoIn ? '［連携する］で連携します。' + (pub ? '' : '公開用のリポジトリがあれば、下の「公開用のリポジトリ」に名前を入れてください。') : '［連携する］で、公開用のリポジトリも含めて自動で見つけて連携します。') : '、作業用リポジトリ（' + escText(kg.repo) + '）のトークンを入れました。［連携する］で連携します。') + '</div>' : '')
       + '<input id="ghPatIn" type="password" placeholder="' + (ghPat() ? 'トークンは入っています（替えるときだけ貼る）' : 'github_pat_…') + '" value="' + esc(ghPatDraft) + '" autocomplete="off">'
       + '<button class="go" id="ghSave">' + (on ? '入れ直す' : '連携する') + '</button>'
       + (ghNote ? '<div class="note">' + escText(ghNote) + '</div>' : '')
-      + '<details class="scr-more" id="ghNames"' + (ghNameOpen ? ' open' : '') + '><summary>手順 1 でリポジトリ名を変更した場合</summary><p>下にリポジトリ名を入力してください（空欄のままなら自動検出します）。</p>'
+      + '<details class="scr-more" id="ghNames"' + (ghNameOpen || kg && kg.repoIn ? ' open' : '') + '><summary>手順 1 でリポジトリ名を変更した場合</summary><p>下にリポジトリ名を入力してください（空欄のままなら自動検出します）。</p>'
         + '<label class="lab">作業用リポジトリ</label><input id="ghRepoIn" placeholder="yourname/joining-the-living-dead-work" value="' + esc(repo) + '" autocomplete="off">'
         + '<label class="lab">公開用のリポジトリ</label><input id="ghPubIn" placeholder="yourname/joining-the-living-dead-share" value="' + esc(pub) + '" autocomplete="off"></details>'
       + (on ? '<button class="quiet" id="ghForget">リポジトリの設定を消す</button>' : '') + '</div>'
@@ -11110,7 +11136,7 @@ function render(){
   { const el = document.getElementById('pubMemo'); if(el){ el.value = pubMemo; el.oninput = () => { pubMemo = el.value; }; } }
   on('soloCopy', async () => { try { await navigator.clipboard.writeText(JSON.stringify(await packDataPublic())); packNote = '追加分をコピーしました。リポジトリの book/overlay.json に貼ってください。'; } catch(e){ packNote = 'コピーできませんでした。「追加分をファイルにする」を使ってください。'; } render(); });
   const ghS = document.getElementById('ghSet'); if(ghS) ghS.ontoggle = () => { ghSetOpen = ghS.open; };
-  on('ghSave', ghSaveClick);
+  on('ghSave', ghSaveClick); ghKgFill();
   on('ghForget', () => { store.remove('gh-repo'); store.remove('gh-pat'); ghNote = 'リポジトリの名前とトークンを消しました。'; render(); });
   on('roomDelNo', () => { roomDelAsk = false; render(); });
   on('roomDelYes', roomDelete);
