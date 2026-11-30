@@ -1,41 +1,41 @@
-// AI（Claude Code など、自分でコマンドを打てる AI）が、人と同じ入口から部屋に入って、1席に座るための道具。
+// AI（Claude Code など、自分でコマンドを打てる AI）が、人と同じ入口から部屋に入って、参加者の1人として遊ぶための道具（参加者の道具）。
 // 要るもの：Node.js、playwright-core（このファイルのあるフォルダで npm i playwright-core）、Edge か Chrome。
 // ブラウザを1つ開いたままにして、画面に出ている文と、押せるものだけを AI に見せる。ゲームの中の変数は、のぞかない。
 //
-// 席を開く　：node seat.js serve [--pw <playwright の場所>] [--port 8791] [--profile <ブラウザの記憶の置き場>] [--browser msedge|chrome|chromium]
+// 動かす　　：node participant-browser.js serve [--pw <playwright の場所>] [--port 8791] [--profile <ブラウザの記憶の置き場>] [--browser msedge|chrome|chromium]
 // 　　　　　　（裏で動かしたままにする。ブラウザは、何も付けなければ、Edge → Chrome → playwright の Chromium の順に探す）
-// 席に頼む　：node seat.js open <URL>      … ページを開く（招待リンクなど）
-// 　　　　　　node seat.js look            … いまの画面の文と、押せるものの番号を出す
-// 　　　　　　node seat.js pick <番号> [--yes|--no] [--text <文>]   … 押す。確認が出たときの答えは、先に決めて付ける
-// 　　　　　　node seat.js type <番号> <文>  … 入力欄に書く
-// 　　　　　　node seat.js wait [秒]        … 画面が変わるまで待つ（既定は600秒。ほかの頼みが来たら、そこで待つのをやめる）
-// 　　　　　　node seat.js wait [秒] --chat … 通信に新しい書きこみが来るか、止まっていた本が先へ進めるようになるまで待つ（手が空いている間は、こちら）
-// 　　　　　　node seat.js shot <ファイル>   … 画面の写真を保存する
-// 　　　　　　node seat.js secret <番号>    … パスワードの欄に、ユーザーがトークンを入れる。ユーザーが開くページのアドレスを返す（スマホでも開けるものと、このパソコンでだけ開けるもの）。AI には中身が見えない
-// 　　　　　　node seat.js log             … ブラウザの記録を出す（つながらないときの調べもの用）
-// 　　　　　　node seat.js quit            … ブラウザを閉じて、席を畳む
-// ブラウザの記憶（端末の鍵・進行）は --profile に残る。次に席を開くと、同じメンバーとして、前に開いていたページへ戻る。
+// 頼む　　　：node participant-browser.js open <URL>      … ページを開く（招待リンクなど）
+// 　　　　　　node participant-browser.js look            … いまの画面の文と、押せるものの番号を出す
+// 　　　　　　node participant-browser.js pick <番号> [--yes|--no] [--text <文>]   … 押す。確認が出たときの答えは、先に決めて付ける
+// 　　　　　　node participant-browser.js type <番号> <文>  … 入力欄に書く
+// 　　　　　　node participant-browser.js wait [秒]        … 画面が変わるまで待つ（既定は600秒。ほかの頼みが来たら、そこで待つのをやめる）
+// 　　　　　　node participant-browser.js wait [秒] --chat … 通信に新しい書きこみが来るか、止まっていた本が先へ進めるようになるまで待つ（手が空いている間は、こちら）
+// 　　　　　　node participant-browser.js shot <ファイル>   … 画面の写真を保存する
+// 　　　　　　node participant-browser.js ask-token <番号> … パスワードの欄に、ユーザーがトークンを入れる。ユーザーが開くページのアドレスを返す（スマホでも開けるものと、このパソコンでだけ開けるもの）。AI には中身が見えない
+// 　　　　　　node participant-browser.js log             … ブラウザの記録を出す（つながらないときの調べもの用）
+// 　　　　　　node participant-browser.js quit            … ブラウザを閉じて、道具を止める
+// ブラウザの記憶（端末の鍵・進行）は --profile に残る。次に道具を動かすと、同じメンバーとして、前に開いていたページへ戻る。
 const fs = require('fs'), path = require('path'), http = require('http'), os = require('os'), crypto = require('crypto');
 const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf('--' + k); if(i < 0) return d; const v = argv[i + 1]; argv.splice(i, 2); return v; };
 const flag = k => { const i = argv.indexOf('--' + k); if(i < 0) return false; argv.splice(i, 1); return true; };
-const PORT = +opt('port', process.env.JTLD_SEAT_PORT || 8791);
+const PORT = +opt('port', process.env.JTLD_PARTICIPANT_PORT || 8791);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// ---- 席に頼む側 ----
+// ---- 道具に頼む側（AI が打つコマンド） ----
 if(argv[0] !== 'serve'){
   const body = JSON.stringify({ cmd:argv[0] || 'look', yes:flag('yes'), no:flag('no'), chat:flag('chat'), text:opt('text', null), args:argv.slice(1) });
   const q = http.request({ host:'127.0.0.1', port:PORT, path:'/', method:'POST', headers:{ 'Content-Type':'application/json' } }, r => { let t = ''; r.setEncoding('utf8'); r.on('data', d => t += d); r.on('end', () => { process.stdout.write(t + '\n'); }); });
-  q.on('error', e => { console.log('席が開いていません（' + (e.code || e.message) + '、ポート ' + PORT + '）。先に、node seat.js serve を、裏で動かします。'); process.exitCode = 1; });
+  q.on('error', e => { console.log('参加者の道具が動いていません（' + (e.code || e.message) + '、ポート ' + PORT + '）。先に、node participant-browser.js serve を、裏で動かします。'); process.exitCode = 1; });
   q.end(body);
   return;
 }
 
-// ---- 席（ブラウザを持つ側） ----
+// ---- 参加者の道具（参加者として遊ぶブラウザを持つ側） ----
 const PW = opt('pw', process.env.JTLD_PW || 'playwright');
-const PROFILE = path.resolve(opt('profile', process.env.JTLD_SEAT_PROFILE || path.join(os.homedir(), '.jtld-seat')));
-const LAST = path.join(PROFILE, 'seat-last-url.txt');
-const BROWSER = opt('browser', process.env.JTLD_SEAT_BROWSER || '');
+const PROFILE = path.resolve(opt('profile', process.env.JTLD_PARTICIPANT_PROFILE || path.join(os.homedir(), '.jtld-participant-browser')));
+const LAST = path.join(PROFILE, 'last-url.txt');
+const BROWSER = opt('browser', process.env.JTLD_PARTICIPANT_BROWSER || '');
 let chromium = null;
 for(const m of [PW, 'playwright-core']){ try { chromium = require(m).chromium; if(chromium) break; } catch(e){} }
 if(!chromium){ console.log('playwright がありません。このファイルのあるフォルダで、npm i playwright-core を実行します。'); process.exit(1); }
@@ -53,7 +53,7 @@ const SCAN = () => {
   let root = document.body;
   for(let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e.nodeType === 1; e = e.parentElement){ const p = getComputedStyle(e).position; if(p !== 'fixed' && p !== 'absolute') continue; const r = e.getBoundingClientRect(), w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0); if(w > 0 && h > 0 && w * h >= innerWidth * innerHeight * 0.85) root = e; }
   const list = [];
-  for(const el of document.querySelectorAll('[data-seat]')) el.removeAttribute('data-seat'); // 前に付けた番号を消す
+  for(const el of document.querySelectorAll('[data-pick]')) el.removeAttribute('data-pick'); // 前に付けた番号を消す
   for(const el of root.querySelectorAll('*')){
     if(!cand.has(el) || !shown(el) || !onTop(el)) continue;
     const tag = el.tagName.toLowerCase(), type = (el.getAttribute('type') || '').toLowerCase();
@@ -67,7 +67,7 @@ const SCAN = () => {
     if(el.disabled || el.getAttribute('aria-disabled') === 'true') kind += '（いまは押せない）';
     if(!label) label = '（文なし：' + tag + (el.id ? '#' + el.id : '') + '）';
     list.push({ kind, label:label.slice(0, 120), el });
-    el.setAttribute('data-seat', String(list.length));
+    el.setAttribute('data-pick', String(list.length));
   }
   // 同じ文のものが並ぶとき（［ロックする］が4つ、など）は、まわりの文を頭に付けて、見分けられるようにする
   { const n = {}; for(const x of list) n[x.kind + x.label] = (n[x.kind + x.label] || 0) + 1;
@@ -100,7 +100,7 @@ const SCAN = () => {
   let page = ctx.pages()[0] || await ctx.newPage(), seen = null, sig = '', answer = null, cut = false; // cut：待っている間に、ほかの頼みが来た
   const logs = [];
   const notes = []; // 確認の窓・ページのエラーなど、次の返事で AI に伝えること
-  let secretAsk = null; // secret：人が入れるのを待っている欄（{ nonce, sel, label, title, until }）。1回使ったら消す
+  let secretAsk = null; // ask-token：人が入れるのを待っている欄（{ nonce, sel, label, title, until }）。1回使ったら消す
   const hook = pg => {
     pg.on('dialog', async d => {
       const a = answer; answer = null;
@@ -120,7 +120,7 @@ const SCAN = () => {
     pg.on('websocket', w => { keep('[ws 開く] ' + w.url().slice(0, 120)); w.on('close', () => keep('[ws 閉じる] ' + w.url().slice(0, 120))); w.on('socketerror', e => keep('[ws エラー] ' + e)); });
   };
   hook(page);
-  let allowPage = false, secPage = null, secTimer = null; // secPage：secret で、中継役から暗号にしたトークンを受け取るための、裏のページ
+  let allowPage = false, secPage = null, secTimer = null; // secPage：ask-token で、中継役から暗号にしたトークンを受け取るための、裏のページ
   ctx.on('page', p => { if(p !== page && !allowPage){ notes.push('【別のタブが開こうとしたので、閉じた】' + p.url()); p.close().catch(() => {}); } });
   const scan = async () => { for(let i = 0; i < 3; i++){ try { return await page.evaluate(SCAN); } catch(e){ await sleep(500); } } return { title:'', url:page.url(), text:'（画面を読めませんでした）', list:[] }; };
   const sigOf = v => v.text + '\n' + v.list.map(x => x.kind + x.label).join('\n');
@@ -135,7 +135,7 @@ const SCAN = () => {
     const was = seen.list[n - 1]; if(!was) return { err:n + ' 番はありません。' };
     const now = await scan(), is = now.list[n - 1];
     if(!is || is.kind !== was.kind || is.label !== was.label) return { err:'画面が変わっていて、' + n + ' 番が前と違います。押していません。' };
-    return { el:page.locator('[data-seat="' + n + '"]').first(), was };
+    return { el:page.locator('[data-pick="' + n + '"]').first(), was };
   };
   const moving = () => page.evaluate(() => document.getAnimations().some(a => a.playState === 'running' && !(a.effect && a.effect.getTiming && a.effect.getTiming().iterations === Infinity))).catch(() => false);
   const settle = async () => { let last = ''; for(let i = 0; i < 15; i++){ await sleep(350); if(await moving()) continue; const s = sigOf(await scan()); if(s === last) return; last = s; } };
@@ -177,61 +177,61 @@ const SCAN = () => {
       }
       return how + '\n\n' + await show();
     }
-    if(q.cmd === 'secret'){
+    if(q.cmd === 'ask-token'){
       const f = await find(+a[0]); if(f.err) return f.err + '\n\n' + await show();
       const pw = await f.el.evaluate(e => e.tagName === 'INPUT' && e.type === 'password').catch(() => false);
-      if(!pw) return a[0] + ' 番は、パスワードの欄ではありません。secret で入れられるのは、パスワードの欄（中身が画面の文に出ない欄）だけです。\n\n' + await show();
+      if(!pw) return a[0] + ' 番は、パスワードの欄ではありません。ask-token で入れられるのは、パスワードの欄（中身が画面の文に出ない欄）だけです。\n\n' + await show();
       const nonce = crypto.randomBytes(16).toString('hex'), id = await f.el.evaluate(e => e.id || '');
-      if(!/^[\w-]+$/.test(id)) await f.el.evaluate((e, n) => e.setAttribute('data-seat-secret', n), nonce);
-      const s = secretAsk = { nonce, sel:/^[\w-]+$/.test(id) ? '[id="' + id + '"]' : '[data-seat-secret="' + nonce + '"]', label:f.was.label.replace(/（(空|入っている)）$/, ''), title:seen.title, until:Date.now() + 15 * 60000 };
+      if(!/^[\w-]+$/.test(id)) await f.el.evaluate((e, n) => e.setAttribute('data-token-entry', n), nonce);
+      const s = secretAsk = { nonce, sel:/^[\w-]+$/.test(id) ? '[id="' + id + '"]' : '[data-token-entry="' + nonce + '"]', label:f.was.label.replace(/（(空|入っている)）$/, ''), title:seen.title, until:Date.now() + 15 * 60000 };
       const far = await secretFar(s).catch(() => { secretStop(); return ''; });
       return 'ユーザーに、次のどちらかのページを開いてもらってください。15分たつか、どちらかでトークンを1回入れると、どちらも使えなくなります。\n'
         + (far ? '・スマホなど、どの端末でも開けるページ：\n' + far + '\n' : '（中継のサーバーにつながらないので、どの端末でも開けるページは出せませんでした）\n')
         + '・このパソコンのブラウザでだけ開けるページ：\n' + 'http://127.0.0.1:' + PORT + '/s/' + nonce + '\n'
         + 'ユーザーが入れる中身は、' + a[0] + ' 番の欄（' + s.label + '）に入り、あなたには見えません。ユーザーに、中身をこの会話に書かないように伝えます。\n'
-        + '中身が入ると wait が返るので、欄のボタンを押します。［連携する］などです。';
+        + '中身が入ると wait が返るので、欄のボタンを押します。［トークンを登録する］などです。';
     }
     if(q.cmd === 'log') return logs.join('\n') || '（記録なし）';
-    if(q.cmd === 'shot'){ const f = path.resolve(a[0] || 'seat.png'); await page.screenshot({ path:f }); return '保存した：' + f; }
-    if(q.cmd === 'quit'){ secretStop(); setTimeout(async () => { try { await ctx.close(); } catch(e){} process.exit(0); }, 100); return '席を畳みます。'; }
+    if(q.cmd === 'shot'){ const f = path.resolve(a[0] || 'screen.png'); await page.screenshot({ path:f }); return '保存した：' + f; }
+    if(q.cmd === 'quit'){ secretStop(); setTimeout(async () => { try { await ctx.close(); } catch(e){} process.exit(0); }, 100); return '参加者の道具を止めます。'; }
     return '分からない頼みです：' + q.cmd;
   };
-  // secret：入れるのは、ゲームの欄だけ。AI への返事にも、記録にも出さない
+  // ask-token：入れるのは、開いているページの欄だけ。AI への返事にも、記録にも出さない
   const secretFill = async (s, v) => {
     try { await page.locator(s.sel).first().fill(v, { timeout:8000 }); notes.push('【ユーザーが、' + s.label + ' の欄にトークンを入れた。中身は見せない】'); return true; } // 欄から出さない（ゲームは、欄に入っている間は描き直さないので、入れた文が消えない）
-    catch(e){ notes.push('【ユーザーがトークンを入れようとしたが、欄が画面から消えていて、入らなかった。もう一度 secret を打つ】'); return false; }
+    catch(e){ notes.push('【ユーザーがトークンを入れようとしたが、欄が画面から消えていて、入らなかった。もう一度 ask-token を打つ】'); return false; }
   };
   const secretStop = () => { clearInterval(secTimer); secTimer = null; const p = secPage; secPage = null; if(p) p.close().catch(() => {}); };
-  // どの端末でも開けるページ（公開のページの seat/secret.html）：席が裏のページで使い捨ての鍵を作り、中継役で待つ。ユーザーのページは、その鍵で暗号にしてから送る。中継役が見るのは、暗号にしたものだけ
-  const SECRET_PAGE = process.env.JTLD_SECRET_PAGE || 'https://kyunkyunpeachdisco-maker.github.io/joining-the-living-dead/seat/secret.html';
+  // どの端末でも開けるページ（公開のページの ai-participant/token-entry.html）：参加者の道具が裏のページで使い捨ての鍵を作り、中継役で待つ。ユーザーのページは、その鍵で暗号にしてから送る。中継役が見るのは、暗号にしたものだけ
+  const TOKEN_ENTRY_PAGE = process.env.JTLD_TOKEN_ENTRY_PAGE || 'https://kyunkyunpeachdisco-maker.github.io/joining-the-living-dead/ai-participant/token-entry.html';
   const secretFar = async s => {
     secretStop();
-    const room = 'jtld-seat-' + crypto.randomBytes(12).toString('hex'), hk = crypto.randomBytes(24).toString('hex');
+    const room = 'jtld-token-entry-' + crypto.randomBytes(12).toString('hex'), hk = crypto.randomBytes(24).toString('hex');
     allowPage = true; let sp; try { sp = await ctx.newPage(); } finally { allowPage = false; }
     secPage = sp;
-    await sp.goto(SECRET_PAGE + '#r=' + room + '&h=' + hk, { waitUntil:'load', timeout:30000 });
-    await sp.waitForFunction(() => window.__seat && window.__seat.pub && window.__seat.state === 'wait', null, { timeout:20000 });
-    const pub = await sp.evaluate(() => window.__seat.pub);
+    await sp.goto(TOKEN_ENTRY_PAGE + '#r=' + room + '&h=' + hk, { waitUntil:'load', timeout:30000 });
+    await sp.waitForFunction(() => window.__tokenEntry && window.__tokenEntry.pub && window.__tokenEntry.state === 'wait', null, { timeout:20000 });
+    const pub = await sp.evaluate(() => window.__tokenEntry.pub);
     let looking = false;
     secTimer = setInterval(async () => {
       if(looking || secPage !== sp) return;
       if(secretAsk !== s || Date.now() > s.until){ secretStop(); return; }
       looking = true;
       try {
-        const st = await sp.evaluate(() => window.__seat.state);
-        if(st === 'got'){ let v = await sp.evaluate(() => { const x = window.__seat.v; window.__seat.v = ''; return x; }); secretAsk = null; secretStop(); await secretFill(s, v); v = ''; }
+        const st = await sp.evaluate(() => window.__tokenEntry.state);
+        if(st === 'got'){ let v = await sp.evaluate(() => { const x = window.__tokenEntry.v; window.__tokenEntry.v = ''; return x; }); secretAsk = null; secretStop(); await secretFill(s, v); v = ''; }
         else if(st !== 'wait') secretStop(); // 中継役が切れた・読めないものが3回来た
       } catch(e){} finally { looking = false; }
     }, 1000);
-    return SECRET_PAGE + '#s=' + room + '&k=' + pub + '&n=' + encodeURIComponent(s.label);
+    return TOKEN_ENTRY_PAGE + '#s=' + room + '&k=' + pub + '&n=' + encodeURIComponent(s.label);
   };
   // このパソコンのブラウザでだけ開けるページ
   const esc =s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
   const secretPage = (q, r, nonce) => {
-    const page0 = (body, st = 200) => { r.writeHead(st, { 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer', 'X-Frame-Options':'DENY', 'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" }); r.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>席にトークンを入れる</title><body style="font:16px/1.7 sans-serif;max-width:560px;margin:32px auto;padding:0 16px">' + body + '</body>'); };
+    const page0 = (body, st = 200) => { r.writeHead(st, { 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer', 'X-Frame-Options':'DENY', 'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" }); r.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>AI が遊ぶブラウザにトークンを入れる</title><body style="font:16px/1.7 sans-serif;max-width:560px;margin:32px auto;padding:0 16px">' + body + '</body>'); };
     const s = secretAsk;
     if(!s || s.nonce !== nonce || Date.now() > s.until) return page0('<p>このページは、もう使えません。トークンを入れるときは、AI に、ページのアドレスをもう一度頼んでください。</p>', 404);
-    if(q.method === 'GET') return page0('<h1 style="font-size:20px">席にトークンを入れる</h1><p>AI の席のゲーム（' + esc(s.title) + '）の、次の欄にトークンを入れます。入れたトークンは、AI には見えません。</p><p><b>' + esc(s.label) + '</b></p>'
+    if(q.method === 'GET') return page0('<h1 style="font-size:20px">AI が遊ぶブラウザにトークンを入れる</h1><p>AI が参加者として遊ぶブラウザのゲーム（' + esc(s.title) + '）の、次の欄にトークンを入れます。入れたトークンは、AI には見えません。</p><p><b>' + esc(s.label) + '</b></p>'
       + '<form method="post"><input name="v" type="password" autocomplete="off" autofocus style="font-size:16px;width:100%;padding:8px;box-sizing:border-box"><p><button style="font-size:16px;padding:8px 20px">入れる</button></p></form><p style="color:#666">トークンを、AI との会話に書かないでください。</p>');
     if(q.method !== 'POST') return page0('<p>使えない頼みです。</p>', 405);
     const o = q.headers.origin; if(o && o !== 'http://127.0.0.1:' + PORT && o !== 'http://localhost:' + PORT) return page0('<p>このページからは入れられません。</p>', 403); // ほかのサイトからの送りこみ
@@ -242,7 +242,7 @@ const SCAN = () => {
       if(!v) return page0('<p>欄が空でした。前のページに戻って、トークンを入れ直してください。</p>', 400);
       secretAsk = null; secretStop(); // 1回だけ（どの端末でも開けるページも、使えなくする）
       const okd = await secretFill(s, v); v = '';
-      if(okd) page0('<p>トークンを入れました。AI との会話に戻ってください。</p>'); else page0('<p>トークンを入れられませんでした。席のゲームの画面から、欄が消えていました。AI に、ページのアドレスをもう一度頼んでください。</p>', 409);
+      if(okd) page0('<p>トークンを入れました。AI との会話に戻ってください。</p>'); else page0('<p>トークンを入れられませんでした。AI が遊ぶブラウザのゲームの画面から、欄が消えていました。AI に、ページのアドレスをもう一度頼んでください。</p>', 409);
     });
   };
   let busy = Promise.resolve();
@@ -252,7 +252,7 @@ const SCAN = () => {
     r.on('close', () => { if(!r.writableEnded) cut = true; }); // 頼んだ側が、返事を待たずに切った
     q.on('end', () => { cut = true; busy = busy.then(async () => { let out; try { out = await run(JSON.parse(t || '{}')); } catch(e){ out = '失敗：' + String(e && e.message || e).split('\n')[0]; } r.writeHead(200, { 'Content-Type':'text/plain; charset=utf-8' }); r.end(out); }); });
   }).listen(PORT, '127.0.0.1', async () => {
-    console.log('席を開いた（ポート ' + PORT + '、記憶：' + PROFILE + '）');
+    console.log('参加者の道具を動かした（ポート ' + PORT + '、記憶：' + PROFILE + '）');
     if(fs.existsSync(LAST)){ const u = fs.readFileSync(LAST, 'utf8').trim(); if(u){ try { await page.goto(u, { waitUntil:'load', timeout:90000 }); console.log('前のページへ戻った：' + u); } catch(e){ console.log('前のページを開けなかった：' + u); } } }
   });
 })();
