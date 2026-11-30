@@ -615,7 +615,7 @@ const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length 
 const openIds = () => CHAR_IDS.filter(bookOpen);
 const APP_VERSION = '__APP_VERSION__';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
-const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-11-30 03:29 40f17c6';
+const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-11-30 06:00 47f6a36';
 const EMBED = /*EMBED*/null/*EMBED*/;
 const GAME_REPO = 'kyunkyunpeachdisco-maker/joining-the-living-dead', FEEDBACK_KINDS = ['文章', '選択肢', '不具合', '追加の案', 'その他'];
 const BOOKS = {};
@@ -690,6 +690,13 @@ const ROOM_KEYS = new Set(['host-of', 'room-allowed', 'welcomed', 'by-code', 'pe
 const WORK_KEYS = new Set(['pack', 'pack-cache', 'pack-key', 'pack-latest', 'pub-repo', 'gh-repo', 'gh-pat', 'gh-own', 'asset-work']);
 const GLOBAL_KEYS = new Set(['sound', 'room-local', 'room', 'room-kind', 'dev', 'dev-key', 'dev-sk', 'fb-token', 'fb-name', 'video', 'send-at', 'cleared', 'cm-filter', 'mz-way', 'mz-board-days']);
 const keyOf = key => BASE + (GLOBAL_KEYS.has(key) ? key : room && !WORK_KEYS.has(key) ? (ROOM_KEYS.has(key) ? 'room-' + room + '-' + key : slotKey(slot, key)) : workKey(work, key));
+// キー・ターミナル（同じ github.io の登録簿。keygate.js で読む）：前からある自分の作品（work が ''）の作業用リポジトリとトークンは、ターミナルの値を優先する
+// リポジトリとトークンは組で決める（ターミナルに両方あれば両方ターミナル、無ければ両方この端末に前から保存してある値）。読むたびに見るので、ターミナルで入れ直すと、そのまま新しい値になる
+const KG_APP = 'joining-the-living-dead', KG_KEYS = new Set(['gh-repo', 'gh-pat', 'gh-own']);
+function kgOwn(){
+  if(EMBED || !window.keygate) return null;
+  try { const repo = keygate.findRepo(KG_APP), pat = repo && keygate.getToken(repo, 'owner-rw'); return pat ? { repo, pat } : null; } catch(e){ return null; }
+}
 let roomApplying = false, roomTimer = 0;
 let saveWarned = false;
 // localStorage が使えない環境でも遊べるよう、メモリにも同じ内容を持っておく（その場合はページを閉じると消える）
@@ -707,6 +714,7 @@ const store = {
   get(key, fallback){
     if(trialKey(key) && key in trial.mem){ const v = JSON.parse(trial.mem[key]); return v === null ? fallback : v; }
     const k = keyOf(key);
+    if(KG_KEYS.has(key) && k === BASE + key){ const g = kgOwn(); if(g) return key === 'gh-pat' ? g.pat : g.repo; }
     if(k in memory) return JSON.parse(memory[k]);
     try { const v = localStorage.getItem(k); if(v){ memory[k] = v; return JSON.parse(v); } }
     catch(e){}
@@ -8636,7 +8644,13 @@ let packPanel = false, linkPanel = false, screenBack = null; // screenBack：タ
 let ghNameOpen = false, ghPatDraft = ''; // ghPatDraft：貼ったトークンを、連携が済むまで、画面の描き直しをまたいで持っておく（保存はしない）
 async function ghSaveClick(){
   const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
-  const pat = val('ghPatIn') || ghPatDraft || ghPat(); ghPatDraft = (ghKg && val('ghPatIn') === ghKg.pat ? '' : val('ghPatIn')) || ghPatDraft; let slug = repoSlug(val('ghRepoIn')), pub = repoSlug(val('ghPubIn'));
+  if(kgWork()){ // 自分の作品：作業用リポジトリとトークンはキー・ターミナルで。ここで覚えるのは、公開用のリポジトリの名前だけ
+    const pub = repoSlug(val('ghPubIn'));
+    if(pub && pub === ghRepo()){ ghNote = '公開用には、作業用とは別のリポジトリを指定してください。'; render(); return; }
+    if(pub) store.set('pub-repo', pub); else store.remove('pub-repo');
+    ghNote = pub ? '公開用リポジトリを保存しました。' : '公開用リポジトリの設定を外しました。'; render(); return;
+  }
+  const pat = val('ghPatIn') || ghPatDraft || ghPat(); ghPatDraft = val('ghPatIn') || ghPatDraft; let slug = repoSlug(val('ghRepoIn')), pub = repoSlug(val('ghPubIn'));
   if(!pat){ ghNote = 'トークンを貼ってください。'; render(); return; }
   if(pub && pub === slug){ ghNote = '公開用には、作業用とは別のリポジトリを指定してください。'; ghNameOpen = true; render(); return; }
   if(!slug){
@@ -8653,36 +8667,63 @@ async function ghSaveClick(){
   store.set('gh-repo', slug); store.set('gh-pat', pat); store.set('gh-own', slug); if(pub) store.set('pub-repo', pub); else store.remove('pub-repo');
   ghNameOpen = false; ghPatDraft = ''; ghNote = '連携しました。'; render();
 }
-// キー・ターミナル（同じ github.io に置く、トークンの登録簿。keygate.js で読む）：自分の作品で、まだトークンを入れていなければ、画面を開いたときに、登録してある作業用リポジトリとトークンを欄に入れておく（保存は［連携する］で）
-// ほかの人の作品・部屋では入れない。トークンは画面の文と HTML に出さず、描いたあとで欄に入れる（ghKgFill）
-let ghKg = null; // 開いている画面で入れるもの { repo, pat, saved:作業用リポジトリは設定済みか, repoIn:作業用の欄にも入れるか }。false は入れない、null はまだ見ていない（画面を閉じたら null に戻す）
-function ghKgGet(){
-  if(ghKg !== null) return ghKg;
-  ghKg = false;
-  if(!window.keygate || EMBED || room || work || ghPat()) return ghKg;
-  try {
-    const saved = store.get('gh-repo', ''), repo = saved || keygate.findRepo('joining-the-living-dead'), pat = repo && keygate.getToken(repo, 'owner-rw');
-    if(pat) ghKg = { repo, pat, saved:!!saved, repoIn:!saved && !/\/joining-the-living-dead-work$/i.test(repo) }; // 標準の名前なら欄は空のまま（［連携する］の自動検出で、公開用も見つかる）
-  } catch(e){}
-  return ghKg;
+// 前からある自分の作品（work が ''）の作業用リポジトリとトークンは、キー・ターミナルで登録する。この画面には、欄と発行の手順を置かず、状況とキー・ターミナルへのボタンを出す
+// ほかの人の作品・新しく作った作品は、今までどおり、この画面でトークンを入れる
+function kgWork(){ return !work && !EMBED; }
+// 期限の文。expires は 'YYYY-MM-DD'・'none'（期限なし）・''（不明）
+function kgExpText(exp){
+  if(exp === 'none') return '期限なし';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(exp || ''); if(!m) return '期限は不明';
+  const now = new Date(), days = Math.round((new Date(+m[1], m[2] - 1, +m[3]) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+  return '期限 ' + exp + '・' + (days > 0 ? 'あと ' + days + ' 日' : days === 0 ? '今日まで' : '期限切れ');
 }
-function ghKgFill(){
-  const p = document.getElementById('ghPatIn');
-  if(!p || !linkPanel || room){ ghKg = null; return; }
-  const kg = ghKgGet(); if(!kg || ghPat()) return;
-  if(!p.value && !ghPatDraft) p.value = kg.pat;
-  p.oninput = () => { ghKg = false; }; // 自分で貼り直したら、入れ直さない
-  const r = document.getElementById('ghRepoIn');
-  if(r){ if(kg.repoIn && !r.value) r.value = kg.repo; r.oninput = () => { kg.repoIn = false; }; }
+// いま使っているトークンが、キー・ターミナルのものか
+const kgUsed = () => { const g = kgOwn(); return !!g && ghPat() === g.pat; };
+// キー・ターミナルの設定画面を、新しいタブで開くボタン（戻り先は、このゲームの番地。# は付けない）。keygate.js が読めなければ ''
+function kgSetupBtn(){ try { return '<a class="go" id="kgSetup" href="' + escAttr(keygate.setupUrl({ app:KG_APP, role:'owner-rw', back:location.origin + location.pathname })) + '" target="_blank" rel="noopener">キー・ターミナルで設定する</a>'; } catch(e){ return ''; } }
+function ownLinkPanelHtml(){
+  const pub = store.get('pub-repo', ''), savedRepo = LS.get('gh-repo', ''), saved = !!savedRepo && !!LS.get('gh-pat', ''), g = kgOwn(), btn = kgSetupBtn();
+  const pubB = '<b>公開用：' + (pub ? escText(pub) : 'まだ設定していません') + '</b>';
+  const how = '<p>作業用リポジトリとトークンの作り方は、キー・ターミナルに表示されます。トークンを作るときは、［Repository access］で作業用リポジトリを選びます。手順 1 で公開用リポジトリを作ったときは、公開用リポジトリも選びます。</p>';
+  let state;
+  if(!btn) state = '<div class="scr-state' + (saved ? ' on' : '') + '">キー・ターミナルを読み込めませんでした' + (saved ? '<b>作業用：' + escText(savedRepo) + '</b>' + pubB : '') + '</div>'
+    + '<p>ゲームのページを開き直してください。' + (saved ? '開き直すまでは、ゲームは、いま使っているスマホやパソコンに保存してある作業用リポジトリとトークンを使います。' : '') + '</p>';
+  else if(g){ let info = null; try { info = keygate.getTokenInfo(g.repo, 'owner-rw'); } catch(e){}
+    state = '<div class="scr-state on">キー・ターミナルで登録済み<b>作業用：' + escText(g.repo) + '（トークンの' + kgExpText(info ? info.expires : '') + '）</b>' + pubB + '</div>'
+      + '<p>ゲームは、キー・ターミナルに登録してある作業用リポジトリとトークンを使います。トークンは、期限が切れると使えなくなります。期限が近づいたら、キー・ターミナルで新しいトークンを登録します。新しいトークンの作り方は、キー・ターミナルに表示されます。新しいトークンを登録すると、ゲームは新しいトークンを使います。</p>' + btn; }
+  else if(saved){ let top = ''; try { top = '<a class="go" id="kgImport" href="' + escAttr(keygate.TERMINAL + '#status') + '" target="_blank" rel="noopener">キー・ターミナルで取り込む</a>'; } catch(e){}
+    state = '<div class="scr-state on">連携しています<b>作業用：' + escText(savedRepo) + '</b>' + pubB + '</div>'
+      + '<p>ゲームは、前の版のゲームでこの画面に入れた作業用リポジトリとトークンを使っています。作業用リポジトリとトークンは、いま使っているスマホやパソコンに保存してあります。［キー・ターミナルで取り込む］を押すと、キー・ターミナルが別のタブで開きます。キー・ターミナルの「アプリに保存してある値を取り込む」で［取り込む］を押すと、作業用リポジトリとトークンがキー・ターミナルに登録されます。登録したあと、ゲームはキー・ターミナルの作業用リポジトリとトークンを使います。</p>' + top; }
+  else { const r = keygate.findRepo(KG_APP);
+    state = '<div class="scr-state">未登録</div>'
+      + '<p>作業用リポジトリとトークンは、キー・ターミナルに登録します。キー・ターミナルは、GitHub のトークンをまとめて預かるページです。［キー・ターミナルで設定する］を押すと、キー・ターミナルが別のタブで開きます。</p>' + how
+      + '<p>作業用リポジトリとトークンをキー・ターミナルに登録すると、このタブのゲームで使えるようになります。ゲームを開き直す必要はありません。</p>'
+      + (r ? '<div class="note">キー・ターミナルに、作業用リポジトリ ' + escText(r) + ' は登録されていますが、トークンはまだ登録されていません。</div>' : '') + btn; }
+  return '<div class="scr"><h2 class="scr-h">リポジトリの設定</h2>'
+    + '<p class="scr-lead">設定すると、編集内容の自動保存・画像の添付・リンク公開・AI 執筆が使えるようになります。</p><p class="scr-lead" style="font-size:13px;color:var(--dim)">リポジトリは GitHub 上の保存場所、トークンは書き込み用の鍵です（GitHub は無料で使えます）。</p>'
+    + '<div class="step"><div class="n">手順 1</div><h3>公開用リポジトリ</h3><p>公開用リポジトリは、ゲームをリンクで公開するときに使います。誰でも閲覧できますが、入るのは編集内容と画像だけです。リンクで公開しないなら、手順 1 は飛ばします。</p>'
+      + '<p>［GitHub で公開用リポジトリを作る］を押すと、名前と公開設定が入った状態で GitHub が開きます。「Add a README file」にチェックを入れて作成してください（作成済みなら飛ばせます）。</p>'
+      + '<a class="go" href="https://github.com/new?name=joining-the-living-dead-share&visibility=public" target="_blank" rel="noopener">GitHub で公開用リポジトリを作る</a>'
+      + '<p style="margin-top:16px">作った公開用リポジトリの GitHub のアドレスか「ユーザー名/リポジトリ名」を、下の［公開用リポジトリ］に入れて、［保存する］を押します。</p>'
+      + '<label class="lab">公開用リポジトリ</label><input id="ghPubIn" placeholder="yourname/joining-the-living-dead-share" value="' + escAttr(pub) + '" autocomplete="off">'
+      + '<button class="go" id="ghSave">保存する</button>'
+      + (ghNote ? '<div class="note">' + escText(ghNote) + '</div>' : '')
+      + '<p style="margin-top:16px">手順 2 でトークンを作ったあとに公開用リポジトリを作ったときは、下の［GitHub でトークンの一覧を開く］を押して、名前が joining-the-living-dead で始まるトークンを押します。［Repository access］に公開用リポジトリを足して、保存します。</p>'
+      + '<a class="go" href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">GitHub でトークンの一覧を開く</a></div>'
+    + '<div class="step"><div class="n">手順 2</div><h3>作業用リポジトリとトークン</h3>' + state
+      + (LS.get('gh-repo', '') || LS.get('gh-pat', '') ? '<p style="margin-top:12px">' + (!btn ? '下の［このスマホやパソコンに保存してある作業用リポジトリとトークンを消す］を押すと、ゲームは作業用リポジトリとトークンを使えなくなります。' : g ? '下の［このスマホやパソコンに保存してある作業用リポジトリとトークンを消す］を押しても、ゲームはキー・ターミナルに登録した作業用リポジトリとトークンを使い続けます。' : 'キー・ターミナルで［取り込む］を押す前に、下の［このスマホやパソコンに保存してある作業用リポジトリとトークンを消す］を押すと、ゲームは作業用リポジトリとトークンを使えなくなります。キー・ターミナルに登録した作業用リポジトリとトークンは、消えません。') + '</p><button class="quiet" id="ghForget">このスマホやパソコンに保存してある作業用リポジトリとトークンを消す</button>' : '') + '</div>'
+    + '</div>';
 }
+// ほかのタブのキー・ターミナルで登録し直したら、開いているリポジトリの設定を描き直す（使う値は、読むたびにターミナルから取るので、描き直さなくても新しくなる）
+window.addEventListener('storage', e => { if(e.key && e.key.startsWith('key-terminal-') && linkPanel && !room && !typing()) render(); });
 function linkPanelHtml(){
+  if(kgWork()) return ownLinkPanelHtml();
   const repo = ghRepo(), pub = store.get('pub-repo', ''), esc = t => escText(t).replace(/"/g, '&quot;'), on = ghLinked();
-  const kg = ghKgGet() && !ghPat() ? ghKg : null, kgUse = !!window.keygate && !EMBED && !room && !work;
   const pick = rows => '<table class="pick">' + rows.map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('') + '</table>';
   return '<div class="scr"><h2 class="scr-h">リポジトリの設定</h2>'
     + '<p class="scr-lead">設定すると、編集内容の自動保存・画像の添付・リンク公開・AI 執筆が使えるようになります。</p><p class="scr-lead" style="font-size:13px;color:var(--dim)">リポジトリは GitHub 上の保存場所、トークンは書き込み用の鍵です（GitHub は無料で使えます）。</p>'
     + '<div class="scr-state' + (on ? ' on' : '') + '">' + (on ? '連携しています<b>作業用：' + escText(repo) + '</b><b>公開用：' + (pub ? escText(pub) : 'まだ決めていません') + '</b>' : 'まだ連携していません') + '</div>'
-    + '<div class="step"><div class="n">手順 1</div><h3>リポジトリを2つ作る</h3><p>下のボタンを押すと、名前と公開設定が入った状態で GitHub が開きます。「Add a README file」にチェックを入れて作成してください（作成済みなら飛ばせます）。</p>'
+    + '<div class="step"><div class="n">手順 1</div><h3>リポジトリを2つ作る</h3><p>［GitHub で公開用リポジトリを作る］を押すと、名前と公開設定が入った状態で GitHub が開きます。「Add a README file」にチェックを入れて作成してください（作成済みなら飛ばせます）。</p>'
       + '<p><b>作業用（非公開）</b>　編集データ・画像・部屋の記録を保存します。見られるのは自分とトークンを共有した相手だけです。</p><a class="go" href="https://github.com/new?name=joining-the-living-dead-work&visibility=private" target="_blank" rel="noopener">GitHub で作業用を作る</a>'
       + '<p style="margin-top:16px"><b>公開用（公開）</b>　リンクで共有するときに使います。誰でも閲覧できますが、入るのは編集内容と画像だけです（あとから作成もできます）。</p><a class="go" href="https://github.com/new?name=joining-the-living-dead-share&visibility=public" target="_blank" rel="noopener">GitHub で公開用を作る</a></div>'
     + '<div class="step"><div class="n">手順 2</div><h3>トークンを作る</h3><p>下の「GitHub でトークンを作る」を押して、開いた画面で次のように選びます。</p>'
@@ -8691,12 +8732,10 @@ function linkPanelHtml(){
       + '<a class="go" href="https://github.com/settings/personal-access-tokens/new?name=joining-the-living-dead" target="_blank" rel="noopener">GitHub でトークンを作る</a></div>'
     + '<div class="step"><div class="n">手順 3</div><h3>トークンを貼る</h3>'
       + '<p>コピーしたトークンを貼って「連携する」を押すと、手順 1 で作ったリポジトリを自動で検出して連携します。</p>'
-      + (kgUse ? '<p style="font-size:13px;color:var(--dim)">トークンを<a href="' + esc(keygate.setupUrl({ app:'joining-the-living-dead', role:'owner-rw', back:location.origin + location.pathname })) + '" target="_blank" rel="noopener">キー・ターミナル</a>に登録しておくと、ここに入った状態で開きます（期限もそこで見張れます）。</p>' : '')
-      + (kg ? '<div class="note">キー・ターミナルに登録してある' + (!kg.saved ? '作業用リポジトリ（' + escText(kg.repo) + '）とトークンを入れました。' + (kg.repoIn ? '［連携する］で連携します。' + (pub ? '' : '公開用のリポジトリがあれば、下の「公開用のリポジトリ」に名前を入れてください。') : '［連携する］で、公開用のリポジトリも含めて自動で見つけて連携します。') : '、作業用リポジトリ（' + escText(kg.repo) + '）のトークンを入れました。［連携する］で連携します。') + '</div>' : '')
       + '<input id="ghPatIn" type="password" placeholder="' + (ghPat() ? 'トークンは入っています（替えるときだけ貼る）' : 'github_pat_…') + '" value="' + esc(ghPatDraft) + '" autocomplete="off">'
       + '<button class="go" id="ghSave">' + (on ? '入れ直す' : '連携する') + '</button>'
       + (ghNote ? '<div class="note">' + escText(ghNote) + '</div>' : '')
-      + '<details class="scr-more" id="ghNames"' + (ghNameOpen || kg && kg.repoIn ? ' open' : '') + '><summary>手順 1 でリポジトリ名を変更した場合</summary><p>下にリポジトリ名を入力してください（空欄のままなら自動検出します）。</p>'
+      + '<details class="scr-more" id="ghNames"' + (ghNameOpen ? ' open' : '') + '><summary>手順 1 でリポジトリ名を変更した場合</summary><p>下にリポジトリ名を入力してください（空欄のままなら自動検出します）。</p>'
         + '<label class="lab">作業用リポジトリ</label><input id="ghRepoIn" placeholder="yourname/joining-the-living-dead-work" value="' + esc(repo) + '" autocomplete="off">'
         + '<label class="lab">公開用のリポジトリ</label><input id="ghPubIn" placeholder="yourname/joining-the-living-dead-share" value="' + esc(pub) + '" autocomplete="off"></details>'
       + (on ? '<button class="quiet" id="ghForget">リポジトリの設定を消す</button>' : '') + '</div>'
@@ -8955,7 +8994,7 @@ function howPages(kind){
     const linkWay = ['リンクで公開する', (room ? '' : '先に、リポジトリを設定します。') + '「公開用リポジトリ」が空のときは、GitHub で作った公開用リポジトリの名前を入力します。［公開リンクを作成］を押すと、公開リンクが作られて、コピーされます。公開リンクを、遊んでほしい人に送ります。<br>公開したあとにゲームを書き換えたときは、' + (room ? 'もう一度［公開リンクを作成］' : '［公開リンクを更新］') + 'を押します。公開リンクは変わらず、公開リンクで開くゲームが新しい内容になります。' + (room ? '［公開リンクを作成］' : '［公開リンクを更新］') + 'を押すたびに、バージョンの番号が1つ増えます。'];
     return [
       { t:'編集版でできること', text:'編集版では、ゲームの本文や選択肢を書き換えたり、新しい場所や主人公の本を追加したりできます。<br><br>' + (room ? '部屋を作った人をホスト、部屋に入っている人をメンバーと呼びます。ホストもメンバーです。この部屋のホストは、あなたです。<br><br>' + (roomLocal() ? 'この部屋は、遊ぶ部屋です。遊ぶ部屋で書き換えた内容は、この部屋のゲームにだけ反映されます。' : 'この部屋は、一緒に作る部屋です。一緒に作る部屋で書き換えた内容は、作業用リポジトリに保存されます。') : '書き換えたゲームは、リンクで公開したり、ファイルで共有したりできます。部屋を作ると、何人かで同じゲームを書き換えられます。本文や選択肢を書くのを、AI に頼めます。') },
-      ...(room ? [] : [{ t:'リポジトリを作る', text:'リポジトリは、GitHub に作る、自分用の置き場です。GitHub は、無料で使えるサービスです。リポジトリを作るには、GitHub のアカウントが必要です。<br><br>作業用リポジトリには、書き換えた内容と画像が保存されます。公開用リポジトリは、ゲームをリンクで公開するときに使います。<br><br>リポジトリを作ったら、ゲームにリポジトリを設定します。リポジトリを設定するときは、トークンをゲームに入れます。トークンは、リポジトリに書き込むための鍵です。リポジトリを作る手順と設定する手順は、下の［リポジトリの設定］を押すと出ます。<br><br>リポジトリを設定すると、次のことができます。<br>・書き換えた内容が、作業用リポジトリに自動で保存される<br>・本文に画像を添付できる<br>・ゲームをリンクで公開できる<br>・一緒に作る部屋を作れる<br>・本文や選択肢を書くのを AI に頼める', after:'※ リポジトリを設定しなくても、ゲームを書き換えることと、ゲームをファイルで共有することはできます。リポジトリを設定していないとき、書き換えた内容は、いま使っているスマホやパソコンにだけ保存されます。<br>※ リポジトリを作るのを、AI の Claude Code に頼めます。Claude Code を GitHub につないでから、Claude Code に次のリンクを貼って、「準備して」と頼みます。' + guide, btn:['howLinkBtn', 'リポジトリの設定'] }]),
+      ...(room ? [] : [{ t:'リポジトリを作る', text:'リポジトリは、GitHub に作る、自分用の置き場です。GitHub は、無料で使えるサービスです。リポジトリを作るには、GitHub のアカウントが必要です。<br><br>作業用リポジトリには、書き換えた内容と画像が保存されます。公開用リポジトリは、ゲームをリンクで公開するときに使います。<br><br>' + (kgWork() ? 'リポジトリは、ゲームに設定して使います。リポジトリの設定には、トークンが要ります。トークンは、リポジトリに書き込むための鍵です。作業用リポジトリとトークンは、キー・ターミナルに登録すると、ゲームに設定されます。キー・ターミナルは、GitHub のトークンをまとめて預かるページです。作業用リポジトリとトークンの作り方は、キー・ターミナルに表示されます。下の［リポジトリの設定］を押すと、公開用リポジトリの作り方と、［キー・ターミナルで設定する］が表示されます。' : 'リポジトリを作ったら、ゲームにリポジトリを設定します。リポジトリを設定するときは、トークンをゲームに入れます。トークンは、リポジトリに書き込むための鍵です。リポジトリを作る手順と設定する手順は、下の［リポジトリの設定］を押すと出ます。') + '<br><br>リポジトリを設定すると、次のことができます。<br>・書き換えた内容が、作業用リポジトリに自動で保存される<br>・本文に画像を添付できる<br>・ゲームをリンクで公開できる<br>・一緒に作る部屋を作れる<br>・本文や選択肢を書くのを AI に頼める', after:'※ リポジトリを設定しなくても、ゲームを書き換えることと、ゲームをファイルで共有することはできます。リポジトリを設定していないとき、書き換えた内容は、いま使っているスマホやパソコンにだけ保存されます。<br>※ リポジトリを作るのを、AI の Claude Code に頼めます。Claude Code を GitHub につないでから、Claude Code に次のリンクを貼って、「準備して」と頼みます。' + guide, btn:['howLinkBtn', 'リポジトリの設定'] }]),
       { img:'how-make-1', full:true, t:'ゲームを書き換える', lead:keysLead, legend:keys, list:[...(room && roomLocal() ? [] : [['本文に画像を添付する', (room ? '' : '先に、リポジトリを設定します。') + '［✎ 編集する］を押して、画像を添付したい本文を押します。［画像を添付］を押して画像を選び、［直す］を押すと、画像が本文の下に出ます。']]), ['場所を追加する', '街の地図が出る場面で、［地図］を押して、［地図に場所を追加］を押します。地図の、場所を追加したい所を押して、［新しい場所を作成］を押します。場所の名前と、場所に着いたときの文を入力して、［この場所を足す］を押します。'], ['建物に一室を追加する', '一室は、建物の中の1部屋です。主人公が建物の中にいる場面で、［地図］を押して、［となりに一室を追加］を押します。一室の名前と、一室に入ったときの文を入力して、［この部屋を足す］を押します。主人公がいる一室のとなりに、新しい一室ができます。'], ['本を追加する', '［☰］→［作る］→［本を追加］を押して、主人公の名前などを入力します。条件を満たすまで本を隠しておくときは、［解放条件］を押して、条件を入力します。最後に［本を作成］を押します。'], ['選択肢を選ぶと起きることを付ける', '［＋ 選択肢を追加］を押して、選択肢の文と「選択後の展開」を書くと、「体力が1減る」などの候補が出ます。使いたい候補を押すと、候補が選択肢に付きます。' + (room ? '' : 'どの言葉でどの候補が出るかは、［☰］→［作る］→［自動提案］で変えられます。')], ['映像の中の主人公の動きを変える', '追加した選択肢を選んだときの主人公の動きは、選択肢の文と「選択後の展開」から自動で決まります。動きを変えるときは、選択肢を追加する画面の［演出］を押して、選び直します。']] },
       ...(room ? [lockHow] : []),
       ...(room ? [] : [{ t:'作品を分けて持つ', text:'作品は、作品一覧に並ぶ、1つ1つのゲームです。初めから入っている作品の名前は、「自分の作品」です。書き換えた内容・本の進行・リポジトリの設定は、作品ごとに保存されます。［☰］→［その他］→［作品一覧］を押すと、作品一覧が開きます。', list:[
@@ -9158,7 +9197,7 @@ async function roomKeep(){
   const n = gotNow ? gotNow.name : workAsk('追加する作品の名前', '部屋 ' + room + ' の作品'); if(n === null) return;
   const name = n || '部屋 ' + room + ' の作品';
   if(!roomLocal()){
-    const same = shelfList().find(x => x.kind === 'edit' && x.repo === ghRepo()) || (LS.get('gh-repo', '') === ghRepo() ? { name:workName('') } : null);
+    const same = shelfList().find(x => x.kind === 'edit' && x.repo === ghRepo()) || (withWork('', () => store.get('gh-repo', '')) === ghRepo() ? { name:workName('') } : null);
     if(same){ roomNote = 'この作品は、「' + same.name + '」の名前で、もう作品一覧にあります。'; render(); return; }
     const id = workAdd({ kind:'edit', name, repo:ghRepo() }, { 'gh-repo':ghRepo(), 'gh-pat':ghPat(), 'gh-own':ghRepo() });
     roomNote = id ? 'この作品を追加しました。この作品は、部屋を出ると、タイトル画面の［作品一覧］から開けます。' : '作品一覧に追加できませんでした。'; render(); return;
@@ -10431,6 +10470,7 @@ async function roomBanSet(d, on){
 async function roomPatSwap(){
   const el = document.getElementById('banPat'), pat = el ? el.value.trim() : '';
   if(!/^(github_pat_|gh[pousr]_)[A-Za-z0-9_]+$/.test(pat)){ roomNote = 'トークンを貼ってください（github_pat_ で始まるもの）。'; render(); return; }
+  if(kgUsed()){ roomNote = 'この部屋は、キー・ターミナルに登録してある作業用リポジトリのトークンを使っています。キー・ターミナルで、トークンを登録し直してください。'; render(); return; }
   if(pat === ghPat()){ roomNote = 'いまのトークンと同じです。GitHub で作り直したトークンを貼ってください。'; render(); return; }
   try { const r = await fetch('https://api.github.com/repos/' + ghRepo(), { headers:{ Authorization:'Bearer ' + pat, Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28' } }); if(!r.ok) throw r.status; }
   catch(e){ roomNote = [401, 403, 404].includes(e) ? 'このトークンでは、作業用リポジトリを開けません。貼り間違いがないかと、トークンの Repository access を確かめてください。' : 'GitHub に接続できません。通信環境の良い場所で、もう一度お試しください。'; render(); return; }
@@ -10475,8 +10515,9 @@ function roomPeopleHtml(){
       + '<p>トークンを再発行すると、前のトークンは使えなくなります。</p>'
       + '<p>1. 下の［GitHub でトークンの一覧を開く］を押します。GitHub の画面に、トークンが並びます。リポジトリの設定のときに作ったトークンは、名前が joining-the-living-dead で始まります。そのトークンを押して、［Regenerate token］を押します。次の画面の Expiration は、トークンの期限です。はじめは 30 days なので、90 days か、Custom で1年後に変えます。緑の［Regenerate token］を押して、表示された新しいトークンをコピーします。</p>'
       + '<a class="go" href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">GitHub でトークンの一覧を開く</a>'
-      + '<p style="margin-top:12px">2. コピーしたトークンを下に貼って、［入れ替える］を押します。</p>'
-      + '<input id="banPat" type="password" placeholder="github_pat_…" autocomplete="off"><button class="go" id="banPatSave">入れ替える</button>'
+      + (kgUsed() ? '<p style="margin-top:12px">2. この部屋は、キー・ターミナルに登録してある作業用リポジトリのトークンを使っています。下の［キー・ターミナルで設定する］を押すと、キー・ターミナルが別のタブで開きます。1 でコピーしたトークンを、キー・ターミナルで登録し直します。</p>' + kgSetupBtn()
+        : '<p style="margin-top:12px">2. コピーしたトークンを下に貼って、［入れ替える］を押します。</p>'
+      + '<input id="banPat" type="password" placeholder="github_pat_…" autocomplete="off"><button class="go" id="banPatSave">入れ替える</button>')
       + '<p style="margin-top:12px">3. 上の［招待リンクをコピー］を押して、新しい招待リンクを、部屋に残る人に送ります。部屋に残る人は、新しい招待リンクを開くまで、部屋を使えません。</p></details>' : '')
     + '</div>';
 }
@@ -11136,7 +11177,7 @@ function render(){
   { const el = document.getElementById('pubMemo'); if(el){ el.value = pubMemo; el.oninput = () => { pubMemo = el.value; }; } }
   on('soloCopy', async () => { try { await navigator.clipboard.writeText(JSON.stringify(await packDataPublic())); packNote = '追加分をコピーしました。リポジトリの book/overlay.json に貼ってください。'; } catch(e){ packNote = 'コピーできませんでした。「追加分をファイルにする」を使ってください。'; } render(); });
   const ghS = document.getElementById('ghSet'); if(ghS) ghS.ontoggle = () => { ghSetOpen = ghS.open; };
-  on('ghSave', ghSaveClick); ghKgFill();
+  on('ghSave', ghSaveClick);
   on('ghForget', () => { store.remove('gh-repo'); store.remove('gh-pat'); ghNote = 'リポジトリの名前とトークンを消しました。'; render(); });
   on('roomDelNo', () => { roomDelAsk = false; render(); });
   on('roomDelYes', roomDelete);
@@ -13164,7 +13205,7 @@ function mzRefresh(){
   if(mzData && mzData.repo === ghRepo() && Date.now() - mzData.at < 60e3){ mzWork(); return; }
   mzLoad().then(() => { render(); mzWork(); }, render);
 }
-const mzErrText = e => e === 401 ? 'トークンが使えなくなっています。' + (room && !isHost() ? 'ホストに、新しい招待リンクをもらって、開いてください。' : room ? '部屋の画面で［トークンを再発行］を開いて、作り直したトークンを貼ってください。' : '［☰］の［作る］にある［リポジトリの設定］で、新しいトークンを貼ってください。')
+const mzErrText = e => e === 401 ? 'トークンが使えなくなっています。' + (room && !isHost() ? 'ホストに、新しい招待リンクをもらって、開いてください。' : room ? '部屋の画面で［トークンを再発行］を開いて、作り直したトークンを貼ってください。' : kgWork() ? '［☰］の［作る］にある［リポジトリの設定］を押して、［キー・ターミナルで設定する］を押します。キー・ターミナルで、新しいトークンを登録してください。新しいトークンの作り方は、キー・ターミナルに表示されます。' : '［☰］の［作る］にある［リポジトリの設定］で、新しいトークンを貼ってください。')
   : e === 403 || e === 404 ? 'トークンに、Issues を読み書きする権限がありません。' + (room && !isHost() ? 'ホストに、権限を足してもらってください。' : '権限を足してください。')
   : 'GitHub につながりません。';
 // ===== 強さ：放っておいた日数＋出会った人の数×2＋［戻す］の回数。段階は 1〜5 =====
