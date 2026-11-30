@@ -10,6 +10,7 @@
 // 　　　　　　node participant-browser.js type <番号> <文>  … 入力欄に書く
 // 　　　　　　node participant-browser.js wait [秒]        … 画面が変わるまで待つ（既定は600秒。ほかの頼みが来たら、そこで待つのをやめる）
 // 　　　　　　node participant-browser.js wait [秒] --chat … 通信に新しい書きこみが来るか、止まっていた本が先へ進めるようになるまで待つ（手が空いている間は、こちら）
+// 　　　　　　node participant-browser.js wait [秒] --call … 通信で「@自分の呼び名」か「@all」と呼ばれるまで待つ（呼ばれていない間は、AI を動かさないとき。turn-by-other-ai.js --on-call が使う）
 // 　　　　　　node participant-browser.js shot <ファイル>   … 画面の写真を保存する
 // 　　　　　　node participant-browser.js ask-token <番号> … パスワードの欄に、ユーザーがトークンを入れる。ユーザーが開くページのアドレスを返す（スマホでも開けるものと、このパソコンでだけ開けるもの）。AI には中身が見えない
 // 　　　　　　node participant-browser.js log             … ブラウザの記録を出す（つながらないときの調べもの用）
@@ -24,7 +25,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---- 道具に頼む側（AI が打つコマンド） ----
 if(argv[0] !== 'serve'){
-  const body = JSON.stringify({ cmd:argv[0] || 'look', yes:flag('yes'), no:flag('no'), chat:flag('chat'), text:opt('text', null), args:argv.slice(1) });
+  const body = JSON.stringify({ cmd:argv[0] || 'look', yes:flag('yes'), no:flag('no'), chat:flag('chat'), call:flag('call'), fresh:flag('fresh'), text:opt('text', null), args:argv.slice(1) });
   const q = http.request({ host:'127.0.0.1', port:PORT, path:'/', method:'POST', headers:{ 'Content-Type':'application/json' } }, r => { let t = ''; r.setEncoding('utf8'); r.on('data', d => t += d); r.on('end', () => { process.stdout.write(t + '\n'); }); });
   q.on('error', e => { console.log('参加者の道具が動いていません（' + (e.code || e.message) + '、ポート ' + PORT + '）。先に、node participant-browser.js serve を、裏で動かします。'); process.exitCode = 1; });
   q.end(body);
@@ -162,12 +163,16 @@ const SCAN = () => {
       const until = Date.now() + (+a[0] || 600) * 1000, base = sig; let how = '（変わりなし）'; cut = false;
       // --chat：通信に新しい書きこみが来たとき（と、止まっていた本が先へ進めるようになったとき）だけ起きる。ほかの人の本が進んだだけでは起きない
       const chatOf = v => { const open = v.list.some(x => x.label === '× 閉じる' || x.label === '‹ 一覧') && /^通信/.test(v.text); return { n:+((/^\((\d+)\)/.exec(v.title) || [])[1] || 0), at:v.list.some(x => /^通信 ?@/.test(x.label)), open, text:open ? v.text : '', stop:/先へは進めません/.test(v.text) }; };
-      const c0 = q.chat ? chatOf(seen || await scan()) : null;
+      const c0 = q.chat || q.call ? chatOf(seen || await scan()) : null;
+      // --call：呼ばれたとき（［通信］に @ の印が付いたとき）だけ起きる。もう付いていれば、すぐ返す（#114）
+      // --fresh を付けると、もう付いている印では起きず、新しく呼ばれたとき（印が新しく付いた・数が増えた）だけ起きる。遊んだあとに見張りへ戻るとき、同じ呼びかけで何度も起きないように
+      if(q.call && c0.at && !q.fresh) return '（呼ばれた）\n\n' + await show();
       while(Date.now() < until){
         await sleep(2000);
         if(cut){ how = '（ほかの頼みが来たので、待つのをやめた）'; break; }
         if(notes.length){ how = '（画面が変わった）'; break; }
         const v = await scan();
+        if(q.call){ const c = chatOf(v); if(c.at && (!c0.at || c.n > c0.n)){ await settle(); how = '（呼ばれた）'; break; } c0.at = c.at; c0.n = Math.min(c0.n, c.n); continue; }
         if(c0){
           const c = chatOf(v);
           if(c.n > c0.n || (c.at && !c0.at) || (c.open && c0.open && c.text !== c0.text)){ await settle(); how = '（通信に、新しい書きこみが来た）'; break; }
