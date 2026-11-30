@@ -394,7 +394,7 @@ select{-webkit-appearance:none;appearance:none;background-color:#0f1013;color:#e
 .cm-unl{display:flex;align-items:center;gap:8px;color:#ff8a7a;font-size:12px}.cm-unl::before,.cm-unl::after{content:'';flex:1;border-top:1px solid #ff8a7a}
 .cm-below{position:absolute;left:50%;transform:translateX(-50%);top:-48px;background:#e0b04a;color:#111;border:0;border-radius:99px;padding:7px 16px;font-size:14px;box-shadow:0 2px 10px rgba(0,0,0,.6);white-space:nowrap}
 .cm-sug{position:absolute;left:14px;right:14px;bottom:100%;margin-bottom:4px;background:#17171c;border:1px solid #3a3a40;border-radius:10px;max-height:38vh;overflow:auto;display:grid;z-index:3}
-.cm-sug button{background:none;border:0;border-bottom:1px solid #2a2a2e;color:#e8e2d6;text-align:left;padding:10px 12px;font-size:15px}.cm-sug button:last-child{border-bottom:0}.cm-sug small{color:#8d8778}
+.cm-sug button{background:none;border:0;border-bottom:1px solid #2a2a2e;color:#e8e2d6;text-align:left;padding:10px 12px;font-size:15px}.cm-sug button:last-child{border-bottom:0}.cm-sug button.on{background:#2c2c34}.cm-sug small{color:#8d8778}
 .cm-r .go:disabled{opacity:.4}
 .cm-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#e0b04a;margin-top:9px}
 .cm-row .f{display:block;color:#e0b04a;font-size:12px}.cm-row.un .t{font-weight:700}
@@ -615,7 +615,7 @@ const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length 
 const openIds = () => CHAR_IDS.filter(bookOpen);
 const APP_VERSION = '__APP_VERSION__';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
-const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-11-30 06:00 47f6a36';
+const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-11-30 18:59 b90f7e0';
 const EMBED = /*EMBED*/null/*EMBED*/;
 const GAME_REPO = 'kyunkyunpeachdisco-maker/joining-the-living-dead', FEEDBACK_KINDS = ['文章', '選択肢', '不具合', '追加の案', 'その他'];
 const BOOKS = {};
@@ -686,7 +686,7 @@ let slot = room ? LS.get('room-' + room + '-slot', '') : '';
 if(!/^[a-z0-9]{2,16}$/.test(slot)) slot = '';
 const slotKey = (id, key) => 'room-' + room + '-' + (id ? 's-' + id + '-' : '') + key;
 if(room) work = LS.get(slotKey(slot, 'work'), '');
-const ROOM_KEYS = new Set(['host-of', 'room-allowed', 'welcomed', 'by-code', 'peer-keys', 'room-repo', 'fb-icon', 'box', 'box-cfg', 'box-try', 'box-key', 'box-enc-done', 'taken', 'peer-pubs', 'peer-bh', 'host-pub', 'host-key']); // 部屋で1つのもの
+const ROOM_KEYS = new Set(['repo-hint', 'host-of', 'room-allowed', 'welcomed', 'by-code', 'peer-keys', 'room-repo', 'fb-icon', 'box', 'box-cfg', 'box-try', 'box-key', 'box-enc-done', 'taken', 'peer-pubs', 'peer-bh', 'host-pub', 'host-key']); // 部屋で1つのもの
 const WORK_KEYS = new Set(['pack', 'pack-cache', 'pack-key', 'pack-latest', 'pub-repo', 'gh-repo', 'gh-pat', 'gh-own', 'asset-work']);
 const GLOBAL_KEYS = new Set(['sound', 'room-local', 'room', 'room-kind', 'dev', 'dev-key', 'dev-sk', 'fb-token', 'fb-name', 'video', 'send-at', 'cleared', 'cm-filter', 'mz-way', 'mz-board-days']);
 const keyOf = key => BASE + (GLOBAL_KEYS.has(key) ? key : room && !WORK_KEYS.has(key) ? (ROOM_KEYS.has(key) ? 'room-' + room + '-' + key : slotKey(slot, key)) : workKey(work, key));
@@ -697,6 +697,12 @@ function kgOwn(){
   if(EMBED || !window.keygate) return null;
   try { const repo = keygate.findRepo(KG_APP), pat = repo && keygate.getToken(repo, 'owner-rw'); return pat ? { repo, pat } : null; } catch(e){ return null; }
 }
+// 部屋のリポジトリに書くトークン：キー・ターミナルにそのリポジトリの読み書きのトークン（自分用か、友達に渡す読み書き）があれば、それ（#112）
+function kgRoomPat(repo){
+  if(EMBED || !window.keygate || !repo) return '';
+  try { return keygate.getToken(repo, 'owner-rw') || keygate.getToken(repo, 'friend-rw') || ''; } catch(e){ return ''; }
+}
+function kgFindRepo(){ if(EMBED || !window.keygate) return ''; try { return keygate.findRepo(KG_APP) || ''; } catch(e){ return ''; } }
 let roomApplying = false, roomTimer = 0;
 let saveWarned = false;
 // localStorage が使えない環境でも遊べるよう、メモリにも同じ内容を持っておく（その場合はページを閉じると消える）
@@ -4807,9 +4813,9 @@ function buildOut(T, scene, c){
   const camera = new T.PerspectiveCamera(c.fov || 70, RES_W / RES_H, c.day ? .8 : .1, c.day ? 140 : 90);
   camera.position.set(...(c.cam || [w / 2 - .5, 5, d / 2 - .5])); camera.lookAt(...(c.look || [0, .5, -d * .2]));
   addProps(T, scene, c.props);
-  const amb = new T.AmbientLight(c.amb || (c.night ? 0x2c3a5c : c.day ? 0x9aa4b0 : 0x24304a), c.ambI || (c.night ? 1.7 : c.day ? 1.25 : 2.4)); scene.add(amb);
+  const amb = new T.AmbientLight(c.amb || (c.night ? 0x2c3a5c : c.day ? 0x9aa4b0 : 0x24304a), c.ambI || (c.night ? 1.2 : c.day ? 1.25 : 1.9)); scene.add(amb);
   const moon = new T.DirectionalLight(c.day && !c.night ? 0xffe4bc : 0x8fa0c0, c.day && !c.night ? 1.7 : c.night ? .5 : 1.1); moon.position.set(...(c.day ? [-9, 7, 6] : [-3, 10, 4])); scene.add(moon);
-  const lamps = (c.lamps || []).map(([x, y, z, col = 0xffd8a0]) => { const l = new T.PointLight(col, 3, 18, 1.3); l.position.set(x, y, z); scene.add(l); return flicker(l, 3, .04); });
+  const lamps = (c.lamps || []).map(([x, y, z, col = 0xffd8a0]) => { const l = new T.PointLight(col, 5, 18, 1.3); l.position.set(x, y, z); scene.add(l); return flicker(l, 5, .04); });
   const flood = c.flood ? new T.SpotLight(0xffffe8, 4, 40, .5, .5, 1) : null;
   if(flood){ flood.position.set(...c.flood); scene.add(flood, flood.target); }
   const nav = c.day ? makeNav(T, scene, null, null, [-w / 2 - 4, -d / 2 - 3, w / 2 + 4, d / 2 + 3]) : null;
@@ -4827,10 +4833,12 @@ const DAY_KEYS = [
   [1050, 0x7a6468, .58, 0xff7840, 1.6, 0x8a6a5c, .5, .65, [0x3a3448, 0x7a5448, 0xa86a48], [10, 4, 6]],
   [1110, 0x3c4460, .5, 0x8fa0c0, .5, 0x1a1c2a, .4, .6, [0x05070d, 0x0b1020, 0x1a1c2a], [10, 2.5, 6]],
 ];
+// 環境光を弱め、日差しを強める倍率。日なたと日陰の差を、初代の背景の明暗の強さに寄せる（#111）
+const DAY_AMB = .7, DAY_SUN = 1.4;
 function dayLook(T, scene, c, amb, sun){
   const mixHex = (a, b, f) => { const m = sh => Math.round((a >> sh & 255) + ((b >> sh & 255) - (a >> sh & 255)) * f); return m(16) << 16 | m(8) << 8 | m(0); };
   const css = n => '#' + n.toString(16).padStart(6, '0'), ambI = amb.intensity, fog0 = [scene.fog.near, scene.fog.far];
-  const cv = document.createElement('canvas'); cv.width = 4; cv.height = 64; const sky = new T.CanvasTexture(cv); sky.magFilter = T.NearestFilter; scene.background = sky;
+  const cv = document.createElement('canvas'); cv.width = 96; cv.height = 64; const sky = new T.CanvasTexture(cv); sky.magFilter = T.NearestFilter; scene.background = sky;
   // 太陽に影を落とさせる。影を落とすのは、動かない物だけ（人の足元の丸い影は、そのまま）。描いてあった影の板は、外す
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.003; sun.shadow.normalBias = .12;
   { const sc = sun.shadow.camera; sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 1; sc.far = 160; sc.updateProjectionMatrix(); }
@@ -4842,12 +4850,12 @@ function dayLook(T, scene, c, amb, sun){
     const q = Math.round((clock == null ? 780 : clock) / 10) * 10; if(q === last) return; last = q;
     const K = DAY_KEYS, i = Math.max(0, Math.min(K.length - 2, K.findIndex(k => k[0] > q) - 1 < 0 ? (q < K[0][0] ? 0 : K.length - 2) : K.findIndex(k => k[0] > q) - 1)), a = K[i], b = K[i + 1];
     const f = Math.max(0, Math.min(1, (q - a[0]) / (b[0] - a[0]))), lerp = n => a[n] + (b[n] - a[n]) * f;
-    if(!c.amb) amb.color.setHex(mixHex(a[1], b[1], f)); amb.intensity = ambI * lerp(2);
-    sun.color.setHex(mixHex(a[3], b[3], f)); sun.intensity = lerp(4);
+    if(!c.amb) amb.color.setHex(mixHex(a[1], b[1], f)); amb.intensity = ambI * lerp(2) * DAY_AMB;
+    sun.color.setHex(mixHex(a[3], b[3], f)); sun.intensity = lerp(4) * DAY_SUN;
     const p = a[9].map((v, n) => v + (b[9][n] - v) * f), pl = Math.hypot(...p); sun.position.set(p[0] / pl * 70, p[1] / pl * 70, p[2] / pl * 70);
     const fc = mixHex(a[5], b[5], f); scene.fog.color.setHex(c.fogC ? mixHex(0x000000, c.fogC, Math.min(1, ((fc >> 8 & 255) / 178))) : fc); scene.fog.near = fog0[0] * lerp(6); scene.fog.far = fog0[1] * lerp(7);
     const g = cv.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 64), s3 = [0, 1, 2].map(n => css(mixHex(a[8][n], b[8][n], f)));
-    gr.addColorStop(0, s3[0]); gr.addColorStop(.45, s3[1]); gr.addColorStop(.62, s3[2]); gr.addColorStop(1, s3[2]); g.fillStyle = gr; g.fillRect(0, 0, 4, 64); sky.needsUpdate = true;
+    gr.addColorStop(0, s3[0]); gr.addColorStop(.45, s3[1]); gr.addColorStop(.62, s3[2]); gr.addColorStop(1, s3[2]); g.fillStyle = gr; g.fillRect(0, 0, 96, 64); skyClouds(g, 96, 64, c.seed || 1, s3); sky.needsUpdate = true;
     if(typeof Cut !== 'undefined' && Cut.renderer) Cut.renderer.shadowMap.needsUpdate = true;
   };
 }
@@ -4906,6 +4914,16 @@ function textTex(T, lines, bg, fg, w = 48, h = 32){
 // 地面に落ちる影（朝の低い日なので、物の片側に伸びる）
 function shade(T, w, d, dx = 0, dz = 0, a = .34){ const m = flat(T, w, d, new T.MeshBasicMaterial({ color:0x0a0c10, transparent:true, opacity:a, depthWrite:false }), dx, .1, dz); m.renderOrder = 1; m.userData.fakeShade = true; return m; }
 // 曇りがちな朝の空：上は灰青、地平線は白っぽい
+// 空の雲：横に長いまだらを、上の色より明るい色と暗い色で描きこむ。地平線の近くほど薄く（#111）
+function skyClouds(g, W, H, seed, s3){
+  const r = seeded(seed * 97 + 13);
+  for(let i = 0; i < 90; i++){
+    const y = r() * H * .58, w = 4 + r() * 14, x = r() * W, fade = 1 - y / (H * .62);
+    g.globalAlpha = (.05 + r() * .1) * fade; g.fillStyle = r() < .6 ? '#e8ecf0' : '#1c222c';
+    g.beginPath(); g.ellipse(x, y, w, 1 + r() * 2.5, 0, 0, Math.PI * 2); g.fill();
+  }
+  g.globalAlpha = 1;
+}
 function skyTex(T, night){
   const c = document.createElement('canvas'); c.width = 4; c.height = 64; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 64);
   if(night){ gr.addColorStop(0, '#05070d'); gr.addColorStop(.5, '#0b1020'); gr.addColorStop(.64, '#1a1c2a'); gr.addColorStop(1, '#0b0f18'); }
@@ -5102,7 +5120,7 @@ Object.assign(CAM_DEFS, {
       ['tree', -6.4, 2.6, 0, { seed:73, cols:[0xb8402a, 0xc8562c, 0xa03426, 0xd07030] }], ['tree', 9.4, -2.6, 0, { seed:74, h:5 }], ['bins', 3.4, -5.4], ['table', 6, -3.6, 0], ['bench', 6, -2.6],
       ['standing', 1.6, -6.4, 0, { who:'civil', shirt:'#7a8a9a', dark:'#56626e' }],
       ['leaves', -3, 2, 0, { w:9, d:7, n:90 }], ['leaves', 5, 1, 0, { w:7, d:5, n:50, seed:4 }]],
-    you:[-1, 1], enter:[-1, 8.6], door:[11.4, -3.4], cam:[8.6, 3.6, 8.4], look:[-1.6, 1.2, -4] } },
+    you:[-1, 1], enter:[-1, 8.6], door:[11.4, -3.4], cam:[6.2, 3.2, 5.6], look:[-1.4, 1.1, -3.6], fov:54 } }, // 裏庭のカメラは、家の角に付けたものとして寄せる（#111。前は cam:[8.6, 3.6, 8.4]・look:[-1.6, 1.2, -4]・fov:58）
   v_bridge:{ no:'31', name:'ケスラー橋 中央', out:{ day:true, base:'water', size:[40, 14], fov:56, fog:[30, 110], back:70, seed:66,
     ground:[['walk', 0, -5.6, 90, 1.8], ['curb', 0, -4.6, 90, .2], ['road', 0, 0, 90, 9], ['curb', 0, 4.6, 90, .2], ['walk', 0, 5.6, 90, 1.8]],
     props:[['railing', 0, -6.6, 0, { w:90 }], ['railing', 0, 6.6, 0, { w:90 }], ['tower', -14, 0, 0], ['tower', 22, 0, 0], ['bus', 3, -2.2, -Math.PI / 2, {}],
@@ -5129,7 +5147,7 @@ Object.assign(CAM_DEFS, {
     props:[['warehouse', 0, -13.5, 0, { w:36, h:12, n:3, tex:'panel', c:0xaaa69a, half:true, text:['RECEIVING'] }], ['dumpster', -10, -7.4, 0], ['dumpster', -12.2, -7.4, 0], ['fence', -11, -4.6, 0, { w:6 }],
       ['sedan', 4.4, -3.4, Math.PI, { c:0xe8e6dc, van:true, mark:0x2a4a9a }], ['crates', 9, -7.4], ['crate', 10.4, -6.6, 0, { s:1.1 }], ['pole', 13, -7, 0, { lamp:true }], ['bins', -5.6, -7.6], ['stretcher', 7, -7.8, .4],
       ['leaves', -2, -4, 0, { w:10, d:4, n:30 }]],
-    zone:[-4, 3, -8, -5.4], you:[6.2, -2], enter:[14, 2], door:[0, -8.6], hide:[6.4, -1.2], cam:[9.4, 3.8, 8.6], look:[-2, 1.6, -7] } },
+    zone:[-4, 3, -8, -5.4], you:[6.2, -2], enter:[14, 2], door:[0, -8.6], hide:[6.4, -1.2], cam:[8.4, 3.4, 5.4], look:[-1, 1.4, -6], fov:52 } }, // 搬入口の壁のカメラとして寄せる（#111。前は cam:[9.4, 3.8, 8.6]・look:[-2, 1.6, -7]・fov:56）
   v_main:{ no:'61', name:'メインストリート 200番台', out:{ day:true, size:[32, 22], fov:56, fog:[26, 90], seed:99,
     ground:[['walk', 0, -5.6, 60, 3], ['curb', 0, -4.02, 60, .2], ['road', 0, 0, 60, 8], ['curb', 0, 4.02, 60, .2], ['walk', 0, 5.2, 60, 2.2]],
     props:[['shops', 0, -10.2, 0], ['sedan', -9, -2.9, Math.PI / 2, { c:0x5a5a62 }], ['sedan', 9.4, -2.9, Math.PI / 2, { c:0x7a3a30 }], ['sedan', 2.6, 3, Math.PI / 2, { c:0xe8e6dc, van:true, mark:0x2a4a9a }], ['sedan', -5, 3, Math.PI / 2, { c:0x394a40 }],
@@ -5141,7 +5159,7 @@ Object.assign(CAM_DEFS, {
     ground:[['lot', 0, 0, 44, 12]],
     props:[['warehouse', 0, -9.6, 0, { w:34, h:7, n:5, tex:'brick', c:0xffffff, text:['DELIVERIES'] }], ['dumpster', -1.6, -4.6, 0], ['dumpster', 1.2, -4.6, 0], ['bins', 5, -4.8], ['crates', -7, -4.8], ['fence', 0, 6.4, 0, { w:30 }],
       ['sedan', 8, 1.6, Math.PI / 2, { c:0xe8e6dc, van:true, mark:0x2a4a9a }], ['pole', -11, -4.6, 0, { lamp:true }], ['leaves', 0, 0, 0, { w:16, d:6, n:40 }]],
-    zone:[-1, .6, -3.4, -2.6], you:[5.4, -.6], enter:[14, 1.6], door:[-4, -5], hide:[5.2, -1], cam:[8.6, 3.6, 8], look:[-2, 1.4, -5] } },
+    zone:[-1, .6, -3.4, -2.6], you:[5.4, -.6], enter:[14, 1.6], door:[-4, -5], hide:[5.2, -1], cam:[7, 3.4, 5.6], look:[-1, 1.2, -4.4], fov:50 } }, // 搬入口の壁のカメラとして寄せる（#111。前は cam:[8.6, 3.6, 8]・look:[-2, 1.4, -5]・fov:56）
   v_church:{ no:'70', name:'聖マルコ教会 前', out:{ day:true, size:[32, 22], fov:56, fog:[26, 90], seed:107,
     ground:[['walk', 0, -3.9, 60, 1.6], ['curb', 0, -3.02, 60, .2], ['road', 0, 1, 60, 8], ['walk', 0, 5.9, 60, 1.6], ['walk', -1, -7, 2.4, 5], ['walk', -9, -7.6, 2, 6]],
     props:[['church', -1, -17.6, 0], ['graves', 5.4, -13.6, 0, { n:15 }], ['fence', 9, -6, 0, { w:9 }], ['fence', 4.6, -10, Math.PI / 2, { w:8 }], ['tree', 13, -11, 0, { bare:true, h:7.5 }], ['tree', -15.4, -8, 0, { seed:71 }],
@@ -6892,6 +6910,7 @@ function drawOsd(now){
   const c = document.getElementById('osd'); if(!c) return;
   const g = c.getContext('2d'), W = c.width, H = c.height;
   g.clearRect(0, 0, W, H);
+  drawGrain(g, W, H);
   const txt = id => document.getElementById(id).textContent;
   const sk = (now - (Cut.staticAt || -1e9)) / (Cut.staticMs || 1);
   if(sk < 1) drawStatic(g, W, H, sk);
@@ -6908,6 +6927,18 @@ function drawOsd(now){
   if(Math.floor(now / 500) % 2) put('● REC', W - 32, 13, 'right', '#ff4a3a', 44);
   put(txt('camTime'), W - 6, H - 6, 'right', '#e8f0e0', 110);
   put(txt('camTarget'), 6, H - 6, 'left', '#e8f0e0', W - 124);
+}
+
+// 映像のざらつき：古い監視カメラの、毎コマ変わる細かい粒。粒の絵を4枚だけ作っておき、順に重ねる（#111）
+const GRAIN = { frames:[], i:0 };
+function drawGrain(g, W, H){
+  if(!GRAIN.frames.length) for(let k = 0; k < 4; k++){
+    const img = g.createImageData(W, H), d = img.data;
+    for(let i = 0; i < d.length; i += 4){ const v = Math.random() < .5 ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = Math.random() * Math.random() * 34; }
+    GRAIN.frames.push(img);
+  }
+  GRAIN.i = (GRAIN.i + 1 + Math.floor(Math.random() * 2)) % GRAIN.frames.length;
+  g.putImageData(GRAIN.frames[GRAIN.i], 0, 0);
 }
 
 // カメラを切り替えた瞬間の砂嵐：はじめは画面いっぱい、あとは帯が下へ流れて消える
@@ -6927,7 +6958,7 @@ function drawStatic(g, W, H, k){
 }
 
 // 汚れ：壁の下の黒ずみ、雨だれの筋、地面のしみ、細かいざらつき。場所（世界の座標）で決めるので、壁ごと・地面ごとに付く。屋外の映像だけ（uPsxGrime）。人や化け物には付けない（psxClean）
-const PSX_U = { grime:{ value:0 } };
+const PSX_U = { grime:{ value:0 }, detail:{ value:1 }, curve:{ value:.35 } };
 const PSX_GRIME = `
   {
     vec3 pq = floor(vPsxW * 4.0) / 4.0;
@@ -6939,10 +6970,39 @@ const PSX_GRIME = `
     else pg *= 1.0 - 0.24 * pb;
     material.diffuseColor *= mix(1.0, pg, uPsxGrime);
   }`;
+// 細かい質感：どの面にも、世界の座標で決まる細かいまだら（1/8m）と、大きめの、角のないしみ（1m 前後）を薄く敷く。初代の背景の、描きこまれた面に寄せる（#111）
+const PSX_DETAIL = `
+  {
+    vec3 dq = floor(vPsxW * 8.0 + 0.001);
+    float dn = fract(sin(dot(dq, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    vec3 dp = vPsxW * 0.9 + vec3(0.37, 0.11, 0.73), di = floor(dp), dfr = fract(dp); dfr = dfr * dfr * (3.0 - 2.0 * dfr);
+    #define PSX_H(o) fract(sin(dot(di + o, vec3(39.346, 11.135, 83.155))) * 43758.5453)
+    float dmn = mix(mix(mix(PSX_H(vec3(0,0,0)), PSX_H(vec3(1,0,0)), dfr.x), mix(PSX_H(vec3(0,1,0)), PSX_H(vec3(1,1,0)), dfr.x), dfr.y),
+                    mix(mix(PSX_H(vec3(0,0,1)), PSX_H(vec3(1,0,1)), dfr.x), mix(PSX_H(vec3(0,1,1)), PSX_H(vec3(1,1,1)), dfr.x), dfr.y), dfr.z);
+    #undef PSX_H
+    material.diffuseColor *= 1.0 + uPsxDetail * (0.22 * (dn - 0.5) + 0.3 * (dmn - 0.5));
+  }`;
+// 人物の服の質感：部品の中の座標で決まる細かいまだら（4cm）。人や化け物の材質（psxClean）にだけかける（#111）
+const PSX_CLOTH = `
+  {
+    vec3 lq = floor(vPsxL * 24.0 + 0.001);
+    float ln = fract(sin(dot(lq, vec3(27.619, 57.583, 11.271))) * 43758.5453);
+    material.diffuseColor *= 1.0 + uPsxDetail * 0.2 * (ln - 0.5);
+  }`;
+// 明暗の曲線：影を沈め、明るい所を立てる（S字）。霧をかける前にかけるので、遠くの霧と空はそのまま（#111）
+// その前に、明るすぎる所（白い部屋の蛍光灯の下など）が真っ白に張り付かないよう、0.8 から上をなだらかに丸める。白く飛んだ所にも質感が残る
+const PSX_CURVE = `
+  {
+    vec3 cc = max(gl_FragColor.rgb, 0.0);
+    cc = mix(cc, 0.8 + 0.2 * (1.0 - exp(-(cc - 0.8) / 0.2)), step(0.8, cc));
+    gl_FragColor.rgb = mix(cc, cc * cc * (3.0 - 2.0 * cc), uPsxCurve);
+  }
+`;
 // 網点：色を各5bitに落とす前に、4×4 の表の数を足す（PS1 の表。-4 0 -3 1 / 2 -2 3 -1 / -3 1 -4 0 / 3 -1 2 -2）
 const PSX_DITHER = `
   {
-    float dy = mod(floor(gl_FragCoord.y), 4.0), dx = mod(floor(gl_FragCoord.x) + 2.0 * step(2.0, dy), 4.0);
+    vec2 dfc = floor(gl_FragCoord.xy / PSX_DOT);
+    float dy = mod(dfc.y, 4.0), dx = mod(dfc.x + 2.0 * step(2.0, dy), 4.0);
     float dh = step(2.0, dx), dodd = mod(dx, 2.0);
     float dd = mix(mix(-4.0 + dh, dh, dodd), mix(2.0 + dh, -2.0 + dh, dodd), mod(dy, 2.0));
     gl_FragColor.rgb = floor(clamp(gl_FragColor.rgb * 255.0 + dd, 0.0, 255.0) / 8.0) * 8.0 / 255.0;
@@ -6951,12 +7011,13 @@ const PSX_DITHER = `
 function psxMat(T, params){
   const m = new T.MeshLambertMaterial(params);
   m.onBeforeCompile = sh => {
-    sh.uniforms.uPsxGrime = PSX_U.grime;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', 'varying vec3 vPsxW;\n#include <common>').replace('#include <project_vertex>',
-      '#include <project_vertex>\n  gl_Position.xy = floor(gl_Position.xy / gl_Position.w * PSX_GRID + 0.5) / PSX_GRID * gl_Position.w;\n  { vec4 psxP = vec4(transformed, 1.0);\n  #ifdef USE_INSTANCING\n  psxP = instanceMatrix * psxP;\n  #endif\n  vPsxW = (modelMatrix * psxP).xyz; }'.replace(/PSX_GRID/g, FIG2 ? 'vec2(320.0, 180.0)' : 'vec2(120.0, 68.0)'));
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', 'varying vec3 vPsxW;\nuniform float uPsxGrime;\n#include <common>')
-      .replace('#include <lights_lambert_fragment>', '#include <lights_lambert_fragment>' + (m.userData.psxClean ? '' : PSX_GRIME))
-      .replace('#include <dithering_fragment>', PSX_DITHER);
+    sh.uniforms.uPsxGrime = PSX_U.grime; sh.uniforms.uPsxDetail = PSX_U.detail; sh.uniforms.uPsxCurve = PSX_U.curve;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', 'varying vec3 vPsxW;\nvarying vec3 vPsxL;\n#include <common>').replace('#include <project_vertex>',
+      '#include <project_vertex>\n  gl_Position.xy = floor(gl_Position.xy / gl_Position.w * PSX_GRID + 0.5) / PSX_GRID * gl_Position.w;\n  { vec4 psxP = vec4(transformed, 1.0);\n  #ifdef USE_INSTANCING\n  psxP = instanceMatrix * psxP;\n  #endif\n  vPsxW = (modelMatrix * psxP).xyz; vPsxL = transformed; }'.replace(/PSX_GRID/g, FIG2 ? 'vec2(320.0, 180.0)' : 'vec2(120.0, 68.0)'));
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', 'varying vec3 vPsxW;\nvarying vec3 vPsxL;\nuniform float uPsxGrime;\nuniform float uPsxDetail;\nuniform float uPsxCurve;\n#include <common>')
+      .replace('#include <lights_lambert_fragment>', '#include <lights_lambert_fragment>' + (m.userData.psxClean ? PSX_CLOTH : PSX_GRIME + PSX_DETAIL))
+      .replace('#include <fog_fragment>', PSX_CURVE + '#include <fog_fragment>')
+      .replace('#include <dithering_fragment>', PSX_DITHER.replace('PSX_DOT', FIG2 ? '2.0' : '1.0'));
   };
   m.customProgramCacheKey = () => 'psx' + (m.userData.psxClean ? 1 : 0);
   return m;
@@ -8058,7 +8119,7 @@ const segOk = k => /^[A-Za-z0-9_-]{1,80}$/.test(k) && !['__proto__', 'constructo
 // 招待リンクで入った部屋では、その部屋のリポジトリとトークン（room-repo）。部屋の外と、自分で作った部屋では、自分の設定（gh-repo・gh-pat）
 const roomRepo = () => (room ? store.get('room-repo', null) : null);
 const ghRepo = () => { const q = roomRepo(); return q ? q.repo : store.get('gh-repo', ''); };
-const ghPat = () => { const q = roomRepo(); return q && q.repo !== store.get('gh-repo', '') ? q.pat : store.get('gh-pat', '') || (q ? q.pat : ''); };
+const ghPat = () => { const q = roomRepo(), kt = q ? kgRoomPat(q.repo) : ''; if(kt) return kt; return q && q.repo !== store.get('gh-repo', '') ? q.pat : store.get('gh-pat', '') || (q ? q.pat : ''); }; // キー・ターミナルの値を優先（#112）
 function ghPatSet(pat){ const q = roomRepo(); if(q) store.set('room-repo', { ...q, pat }); if(!q || q.repo === store.get('gh-repo', '')) store.set('gh-pat', pat); }
 // roomLocal：リポジトリのない部屋（ホストの端末が、置き場所）。ghLinked：リポジトリを連携している。ghReady：部屋の読み書きができる
 const roomLocal = () => !!room && store.get('room-local', '') === room;
@@ -10533,20 +10594,42 @@ function roomKeyHtml(){
     + '<button class="go" id="roomKeyGo">トークンで入る</button>' + (roomKeyNote ? '<div class="note">' + escText(roomKeyNote) + '</div>' : '') + '</details>';
   return need ? '<div class="step"><div class="n">入りかた</div><h3>招待リンクで入る</h3><p>ホストに招待リンクをもらって、開いてください。</p>' + tok + '</div>' : tok;
 }
-// 一緒に作る部屋に番号で入った人：自分のゲームに設定してあるトークンで、その部屋のリポジトリに書き込めるなら、ホストを通さない形に入り直す（ユーザー、2026-11-28「作って出して」）
-// 試すのは、1つの部屋で1回だけ。書き込めるかは、リポジトリの push の権限で見る。トークンはどこへも送らない
+// 一緒に作る部屋に番号で入った人：自分のトークンで、その部屋のリポジトリに書き込めるなら、ホストを通さない形に入り直す（ユーザー、2026-11-28「作って出して」）
+// 書き込めるかは、リポジトリの push の権限で見る。トークンはどこへも送らない
+// 前は、ホストから「ようこそ」が届いたときに、ゲームに保存したトークンだけで試していた。ホストがいないと試されず、キー・ターミナルに入れたトークンも見なかったので、
+// トークンを持っていても、通信と進行がホストのブラウザ経由でしか記録されなかった（#112）。今は、キー・ターミナルのトークンも見て、ホストがいなくても試す
+const selfTried = new Set(); // 試した組（リポジトリと、どのトークンか）。ページを閉じるまで覚える（トークンは保存しない）
 async function selfRepoTry(repo){
-  const pat = store.get('gh-pat', ''), code = room;
-  if(!pat || repoSlug(repo) !== repo || !roomLocal() || isHost() || store.get('self-try', '')) return;
-  store.set('self-try', repo);
-  const api = p => fetch('https://api.github.com/repos/' + repo + p, { headers:{ Authorization:'Bearer ' + pat, Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28' } });
-  try {
-    const g = await api(''); if(!g.ok) return; const j = await g.json(); if(!j || !j.permissions || !j.permissions.push) return;
-    const r = await api('/contents/rooms/' + code + '/room.json?t=' + Date.now()); if(!r.ok) return;
-  } catch(e){ return; }
-  if(room !== code || !roomLocal()) return;
-  store.set('room-repo', { repo, pat }); store.remove('room-local'); store.remove('by-code'); store.set('self-done', 1);
-  location.reload();
+  if(!room || !roomLocal() || isHost() || boxOn()) return;
+  if(repo && repoSlug(repo) === repo) store.set('repo-hint', repo); // ホストから聞いた、この部屋のリポジトリ
+  const code = room, repos = [...new Set([store.get('repo-hint', ''), kgFindRepo(), store.get('gh-repo', '')].filter(r => r && repoSlug(r) === r))];
+  for(const rp of repos){
+    for(const pat of [...new Set([kgRoomPat(rp), store.get('gh-pat', '')].filter(Boolean))]){
+      const sig = rp + '|' + pat.slice(-6); if(selfTried.has(sig)) continue; selfTried.add(sig);
+      const api = p => fetch('https://api.github.com/repos/' + rp + p, { headers:{ Authorization:'Bearer ' + pat, Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28' } });
+      try {
+        const g = await api(''); if(!g.ok) continue; const j = await g.json(); if(!j || !j.permissions || !j.permissions.push) continue;
+        const r = await api('/contents/rooms/' + code + '/room.json?t=' + Date.now()); if(!r.ok) continue;
+      } catch(e){ selfTried.delete(sig); continue; } // つながらなかった：あとでもう一度試す
+      if(room !== code || !roomLocal()) return;
+      store.set('room-repo', { repo:rp, pat:pat === kgRoomPat(rp) ? '' : pat }); store.remove('room-local'); store.remove('by-code'); store.set('self-done', 1); // キー・ターミナルのトークンは写さない（使うときにターミナルから読む）
+      store.set('outbox', (store.get('outbox', []) || []).map(x => ({ ...x, fail:false }))); // ホストがいない間に送れなかった書きこみも、入り直したら自分のトークンで送る
+      location.reload(); return;
+    }
+  }
+}
+// 保存先の文（リポジトリのない部屋・番号で入った部屋）。ホストの端末が預かること、ホストがいない間の分がどうなるか、自分のトークンで記録できるか（#112）
+function roomLocalWhere(){
+  if(isHost()) return '呼び名、書いた話、進行は、このブラウザ（ホスト）に保存されます。メンバーの分も、メンバーがつないでいる間に、このブラウザが受け取って保存します。';
+  const hint = store.get('repo-hint', '');
+  return '呼び名、書いた話、進行は、ホストのブラウザに保存されます。ホストがゲームを閉じている間に進めた分と書いた話は、この端末にだけ残り、ホストにつながったときに届きます。'
+    + (hint ? 'この部屋は、リポジトリ（' + escText(hint) + '）に記録されています。キー・ターミナルに、このリポジトリの読み書きのトークンを登録すると、ホストを通さずに、この端末から自分のトークンで記録します（登録すると、部屋に入り直します）。' : '');
+}
+// ホストがいなくても試す：ページを開いたとき・キー・ターミナルで登録したとき（同じ github.io の保存が変わる）・画面に戻ったとき
+if(room){
+  setTimeout(() => selfRepoTry(''), 1500);
+  addEventListener('storage', e => { if(e.key && /^key-terminal-/.test(e.key)) selfRepoTry(''); });
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') selfRepoTry(''); });
 }
 // 貼ったトークンで、その部屋がリポジトリにあるかを確かめて、リポジトリにつなぐ形に切り替える
 async function roomKeyJoin(){
@@ -10633,7 +10716,7 @@ function roomPanelHtml(){
       + (host ? '<div class="rowl"><span>' + (roomOpen ? '部屋を閉じる' : '部屋を開ける') + '<small>部屋を閉じている間は、誰も本を進められません。</small></span><button class="sm" id="roomToggle">' + (roomOpen ? '閉じる' : '開ける') + '</button></div>'
         + '<div class="rowl"><span>部屋を終了する<small>' + (roomLocal() ? '全員が部屋に入れなくなり、部屋での進行が消えます。' : '全員が部屋に入れなくなります。記録は作業用リポジトリに残ります。') + '</small></span>' + (roomDelAsk ? '<button class="sm" id="roomDelYes">本当に終わりにする</button><button class="sm" id="roomDelNo">やめる</button>' : '<button class="sm" id="roomDel">終了する</button>') + '</div>' : '')
       + '</div>'
-    + '<details class="scr-more"><summary>呼び名や進行の保存先</summary><p>' + (roomLocal() && boxOn() ? '呼び名と進行、［通信］のメッセージ・画像・ファイルは、' + (store.get('box-key', '') ? '暗号化されて、' : '') + 'Cloudflare社のサーバーに保存されます。' + (store.get('box-key', '') ? '暗号を解く鍵は、ホストとメンバーのスマホやパソコンに保存されます。ホストとメンバーの全員がブラウザの保存データを消すと、鍵も消えて、サーバーに保存された内容を誰も読めなくなります。' : '') + 'サーバーに保存された内容は、ホストが部屋を終了したときと、1年間誰もこの部屋でゲームを開かなかったときに消えます。' : roomLocal() ? '呼び名と進行は、ホストのブラウザに保存されます。' : '呼び名、書いた話、付けた画像、進行が、リポジトリ（' + escText(ghRepo()) + '）に残ります。本名や連絡先など、残したくないものは書かないでください。' + (repoOk ? '' : '今は、リポジトリにつながっていません。進めた分は、つながったときに書きます。')) + '</p></details>'
+    + '<details class="scr-more"><summary>呼び名や進行の保存先</summary><p>' + (roomLocal() && boxOn() ? '呼び名と進行、［通信］のメッセージ・画像・ファイルは、' + (store.get('box-key', '') ? '暗号化されて、' : '') + 'Cloudflare社のサーバーに保存されます。' + (store.get('box-key', '') ? '暗号を解く鍵は、ホストとメンバーのスマホやパソコンに保存されます。ホストとメンバーの全員がブラウザの保存データを消すと、鍵も消えて、サーバーに保存された内容を誰も読めなくなります。' : '') + 'サーバーに保存された内容は、ホストが部屋を終了したときと、1年間誰もこの部屋でゲームを開かなかったときに消えます。' : roomLocal() ? roomLocalWhere() : '呼び名、書いた話、付けた画像、進行が、リポジトリ（' + escText(ghRepo()) + '）に残ります。' + (isHost() ? '' : '書きこむのは、この端末に登録してあるトークンです（ホストを通しません）。') + '本名や連絡先など、残したくないものは書かないでください。' + (repoOk ? '' : '今は、リポジトリにつながっていません。進めた分は、つながったときに書きます。')) + '</p></details>'
     + '</div>';
 }
 // 巻き戻し：ロックを取ってから「ロックを外す」を押すまでの自分の手は、直近 100 手まで取り消せる（部屋の中では 10 手まで。端末の保存の枠を、使いすぎないため）。
@@ -11006,6 +11089,7 @@ function render(){
   on('cmBack', () => { cmRename = null; cmThread = null; cmSheet = ''; cmPlus = false; fbEdit = null; fbNote = ''; cmHoldUnread = ''; cmOpenAt = null; cmBelow = false; cmRxWho = ''; render(); });
   on('cmNewBtn', () => { cmNew = true; cmPlus = false; fbNote = ''; render(); const t = document.getElementById('fbText'); if(t) t.focus(); });
   on('cmNewNo', () => { cmNew = false; cmPlus = false; render(); });
+  document.querySelectorAll('[data-cmplan]').forEach(el => { el.onclick = () => cmOpen(el.dataset.cmplan); }); // もうある【作戦会議】のスレッドを開く（#113）
   on('cmPlusBtn', () => { cmPlus = !cmPlus; render(); });
   on('cmSend', cmSendReply);
   on('cmSheetNo', () => { cmSheet = ''; fbDelAsk = ''; render(); });
@@ -11391,7 +11475,7 @@ function cmComposerWire(focus){
     const upd = () => { if(go) go.disabled = !el.value.trim() || (slot !== 'author' && !!room && flushing); };
     upd();
     el.oninput = () => { cmDraftPut(slot, el.value); cmGrow(el); upd(); cmMention(el); };
-    el.onkeydown = e => { if(e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing){ e.preventDefault(); if(go && !go.disabled) go.click(); } };
+    el.onkeydown = e => { if(cmSugKey(el, e)) return; if(e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing){ e.preventDefault(); if(go && !go.disabled) go.click(); } };
     el.onblur = () => setTimeout(() => { const s = el.isConnected && document.activeElement !== el && el.closest('.cm-in').querySelector('.cm-sug'); if(s) s.remove(); }, 200);
     if(go) go.onpointerdown = e => e.preventDefault(); // 押しても、書く欄から離れない（キーボードを出したまま）
     if(focus && focus.slot === slot && document.activeElement !== el){ el.focus({ preventScroll:true }); try { el.setSelectionRange(Math.min(focus.s, el.value.length), Math.min(focus.e, el.value.length)); } catch(e){} }
@@ -11401,6 +11485,16 @@ function cmComposerWire(focus){
 const cmFocusOf = () => { const a = document.activeElement; return a && a.matches && a.matches('.cm-r textarea[data-slot]') ? { slot:a.dataset.slot, s:a.selectionStart || 0, e:a.selectionEnd || 0 } : null; };
 // 「@」か「＠」を打ったら、部屋の人の名前を、書く欄の上に出す。押すと入る
 const cmNames = () => [...new Set(Object.entries(roomMembers).filter(([d, m]) => d !== DEV && m && m.name).map(([, m]) => String(m.name)))].concat('all');
+// 名前の候補を、キーボードで選ぶ：上下で動かし、Enter か Tab で入れ、Esc で閉じる。扱ったキーなら true（#115）
+function cmSugKey(el, e){
+  const sug = el.closest('.cm-in') && el.closest('.cm-in').querySelector('.cm-sug'); if(!sug || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return false;
+  const bs = [...sug.querySelectorAll('[data-sug]')]; if(!bs.length) return false;
+  let i = Math.max(0, bs.findIndex(b => b.classList.contains('on')));
+  if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); i = (i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length; bs.forEach((b, j) => b.classList.toggle('on', j === i)); bs[i].scrollIntoView({ block:'nearest' }); return true; }
+  if((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab'){ e.preventDefault(); bs[i].click(); return true; }
+  if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); sug.remove(); return true; }
+  return false;
+}
 function cmMention(el){
   const box = el.closest('.cm-in'); if(!box) return;
   let sug = box.querySelector('.cm-sug');
@@ -11408,7 +11502,7 @@ function cmMention(el){
   const q = m ? m[2].toLowerCase() : '', names = m ? cmNames().filter(n => n.toLowerCase().startsWith(q)).slice(0, 8) : [];
   if(!names.length){ if(sug) sug.remove(); return; }
   if(!sug){ sug = document.createElement('div'); sug.className = 'cm-sug'; box.insertBefore(sug, box.firstChild); }
-  sug.innerHTML = names.map(n => '<button type="button" data-sug="' + escAttr(n) + '">@' + escText(n) + (n === 'all' ? '<small>　部屋の全員</small>' : '') + '</button>').join('');
+  sug.innerHTML = names.map((n, i) => '<button type="button"' + (i === 0 ? ' class="on"' : '') + ' data-sug="' + escAttr(n) + '">@' + escText(n) + (n === 'all' ? '<small>　部屋の全員</small>' : '') + '</button>').join('');
   sug.querySelectorAll('[data-sug]').forEach(b => {
     b.onpointerdown = e => e.preventDefault();
     b.onclick = () => {
@@ -11702,6 +11796,12 @@ function sendToAuthor(text){
   store.set('opinion-sent', [...store.get('opinion-sent', []), { repo, text, name:m.name, para:m.para, at:Date.now() }].slice(-50));
   fbNote = 'GitHub の投稿の画面を開きました。';
 }
+// 新しいスレッドを書く前に、もうある【作戦会議】のスレッドを示す。入った人がそれぞれあいさつのスレッドを立てて、一覧が埋まり、話が分かれたので（#113）
+const cmPlans = () => (room ? Object.entries(roomItems).filter(([, it]) => it && it.free && /作戦会議/.test(String(it.title || ''))).map(([k, it]) => [k, it, Math.max(+it.o || 0, ...Object.values(it.re && typeof it.re === 'object' ? it.re : {}).map(r => +(r && r.o) || 0))]).sort((a, b) => b[2] - a[2]).slice(0, 3) : []);
+function cmPlanHint(){
+  const ps = cmPlans(); if(!ps.length) return '';
+  return '<p class="cm-none">【作戦会議】のスレッドが、もうあります。あいさつや作戦の話は、新しいスレッドを立てずに、そこに返信すると、話が1か所にまとまります。</p>' + ps.map(([k, it]) => '<button class="sm" data-cmplan="' + escAttr(k) + '" style="display:block;margin:4px 0;text-align:left">' + escText(String(it.title || '').replace(/^\[[^\]]*\]\s*/, '').slice(0, 40)) + '</button>').join('');
+}
 // 書く欄。k があれば、そのスレッドへの返信。なければ、新しいスレッド
 function cmInputHtml(k){
   const names = ['all', ...Object.entries(roomMembers).filter(([d, m]) => d !== DEV && m && m.name).map(([, m]) => m.name)].slice(0, 12), paras = lastView ? String(lastView.text || '').split(/\n+/).map(x => x.trim()).filter(Boolean).slice(0, 12) : [];
@@ -11818,7 +11918,7 @@ function commHtml(){
   if(!room && !cmMemoLoaded){ roomItems = clean(store.get('memo-items', {})) || {}; cmMemoLoaded = true; cmAiWeave(); }
   if(cmThread && !cmItem(cmThread)) cmThread = null;
   if(cmThread) return /^mz_/.test(cmThread) ? mzThreadHtml(cmThread) : cmThreadHtml(cmThread);
-  if(cmNew) return '<div class="cm"><div class="cm-top"><button id="cmNewNo">‹ 一覧</button><b class="ttl">新しいスレッド</b></div><div class="cm-log"><p class="cm-none">最初のメッセージが、スレッドの名前になります。' + (lastView && CHARS[lastView.char] ? 'いまの場面（' + escText(CHARS[lastView.char].name) + 'の本）の札が付きます。' : '') + '</p></div>' + cmInputHtml(null) + '</div>';
+  if(cmNew) return '<div class="cm"><div class="cm-top"><button id="cmNewNo">‹ 一覧</button><b class="ttl">新しいスレッド</b></div><div class="cm-log">' + cmPlanHint() + '<p class="cm-none">最初のメッセージが、スレッドの名前になります。' + (lastView && CHARS[lastView.char] ? 'いまの場面（' + escText(CHARS[lastView.char].name) + 'の本）の札が付きます。' : '') + '</p></div>' + cmInputHtml(null) + '</div>';
   return cmListHtml();
 }
 async function threadRename(k, name){
