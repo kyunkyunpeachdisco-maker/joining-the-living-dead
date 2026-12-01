@@ -164,6 +164,9 @@ const SCAN = () => {
       // --chat：通信に新しい書きこみが来たとき（と、止まっていた本が先へ進めるようになったとき）だけ起きる。ほかの人の本が進んだだけでは起きない
       const chatOf = v => { const open = v.list.some(x => x.label === '× 閉じる' || x.label === '‹ 一覧') && /^通信/.test(v.text); return { n:+((/^\((\d+)\)/.exec(v.title) || [])[1] || 0), at:v.list.some(x => /^通信 ?@/.test(x.label)), open, text:open ? v.text : '', stop:/先へは進めません/.test(v.text) }; };
       const c0 = q.chat || q.call ? chatOf(seen || await scan()) : null;
+      // 通信を待っている間は、部屋のメンバーの一覧に「呼ばれたら答えます（見張り中）」と出るよう、ゲームに印を付け直す（30分で切れる。#118）
+      const mark = () => (q.chat || q.call) && page.evaluate(() => window.jtldCallWatch && window.jtldCallWatch(1800)).catch(() => {});
+      await mark(); let markAt = Date.now();
       // --call：呼ばれたとき（［通信］に @ の印が付いたとき）だけ起きる。もう付いていれば、すぐ返す（#114）
       // --fresh を付けると、もう付いている印では起きず、新しく呼ばれたとき（印が新しく付いた・数が増えた）だけ起きる。遊んだあとに見張りへ戻るとき、同じ呼びかけで何度も起きないように
       if(q.call && c0.at && !q.fresh) return '（呼ばれた）\n\n' + await show();
@@ -172,6 +175,7 @@ const SCAN = () => {
         if(cut){ how = '（ほかの頼みが来たので、待つのをやめた）'; break; }
         if(notes.length){ how = '（画面が変わった）'; break; }
         const v = await scan();
+        if(Date.now() - markAt > 60000){ await mark(); markAt = Date.now(); }
         if(q.call){ const c = chatOf(v); if(c.at && (!c0.at || c.n > c0.n)){ await settle(); how = '（呼ばれた）'; break; } c0.at = c.at; c0.n = Math.min(c0.n, c.n); continue; }
         if(c0){
           const c = chatOf(v);

@@ -613,7 +613,7 @@ const needMet = (n, self) => {
 };
 const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length > 0 || !!(room && store.get('own', {})[id]) || needMet(CHARS[id].need, id);
 const openIds = () => CHAR_IDS.filter(bookOpen);
-const APP_VERSION = 'v0.3.88';
+const APP_VERSION = 'v0.3.89';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
 const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '__BUILD__';
 const EMBED = /*EMBED*/null/*EMBED*/;
@@ -6461,7 +6461,7 @@ async function myFlush(keepalive){
   myBusy = true; myDue = 0;
   const path = repoBase() + 'm/' + DEV + '.json';
   try {
-    myFile.name = store.get('fb-name', '').slice(0, 30); myFile.icon = store.get('fb-icon', ''); myFile.at = Date.now(); if(sigPub) myFile.pk = sigPub;
+    myFile.name = store.get('fb-name', '').slice(0, 30); myFile.icon = store.get('fb-icon', ''); myFile.at = Date.now(); myFile.call = callUntil > Date.now() ? callUntil : 0; if(sigPub) myFile.pk = sigPub;
     const text = JSON.stringify(myFile);
     const r = await ghWrite(path, () => ({ message:'部屋 ' + room + '：' + (myFile.name || DEV) + ' の分', content:b64(text) }), { keepalive });
     if(r.status !== 200) throw r.status;
@@ -6527,7 +6527,7 @@ function repoDoc(){
   for(const [dev, f] of Object.entries(mem)){
     for(const [k, it] of Object.entries(obj(f.items))) if(segOk(k) && k.startsWith(dev + '-') && it && typeof it === 'object' && before(dev, it)) doc.items[k] = { ...it, re:{}, votes:{}, seen:{}, rx:{} };
     if(banned(dev)) continue;
-    doc.members[dev] = { name:String(f.name || ''), at:Number(f.at) || 0, icon:String(f.icon || '').slice(0, 8) };
+    doc.members[dev] = { name:String(f.name || ''), at:Number(f.at) || 0, icon:String(f.icon || '').slice(0, 8), call:Number(f.call) || 0 };
     for(const c of CHAR_IDS){ // 本の進み具合は、その本をロックしている人の分だけを信じる（誰もロックしていなければ、いちばん新しいもの）
       const o = doc.own[c], cur = Number(doc['at_' + c]) || 0, at = Number(f['at_' + c]) || 0;
       if(typeof f['p_' + c] !== 'string' || (o ? o.dev !== dev : at <= cur)) continue;
@@ -7308,6 +7308,26 @@ const hashStr = t => { let x = 5381; for(let i = 0; i < t.length; i++) x = ((x <
 // いま、じかにつながっている端末（ホストは参加者の全員、参加者はホストだけが分かる）
 const linkedNow = d => liveOn() && (isHost() ? [...hostConns].some(([c, dv]) => dv === d && !c.lost) : roomCfg().host === d);
 const hereNow = m => !!m && typeof m === 'object' && Date.now() - m.at < 300000; // 5分以内に、自分の分を書いた人
+// 呼びかけの見張り（AI 参加者）：参加者の道具が、見張っている間、jtldCallWatch で印を付け直す。印は30分で切れるので、見張りが止まったり、セッションが終わったりすると、「いない」になる（#118）
+var callUntil = 0; // 自分の分を書く処理（前の方にある）からも読むので、var で先に用意する
+window.jtldCallWatch = sec => {
+  if(!room) return false;
+  const now = Date.now();
+  if(!(+sec > 0)){ if(callUntil){ callUntil = 0; myTouch('fast'); } return true; } // 0：見張りをやめた
+  if(callUntil - now < 15 * 60000){ callUntil = now + Math.min(3600, Math.max(600, +sec)) * 1000; myTouch('soft'); } // 切れる15分前より後になったら、付け直す
+  return true;
+};
+const callNow = m => !!m && typeof m === 'object' && Number(m.call) > Date.now();
+const agoText = t => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + '分前' : m < 1440 ? Math.round(m / 60) + '時間前' : Math.round(m / 1440) + '日前'; };
+const presentNow = (d, m) => d === DEV || callNow(m) || linkedNow(d) || (hereNow(m) && !offRoom());
+// 参加メンバーの一覧に出す、その人の様子。いない人も、いないと分かるように出す（前は何も出さず、いる人と同じに見えた）
+function presenceText(d, m){
+  if(d === DEV) return 'あなた';
+  if(callNow(m)) return '呼ばれたら答えます（見張り中）';
+  if(linkedNow(d)) return 'いま、ゲームを開いています';
+  if(hereNow(m) && !offRoom()) return 'この5分の間に、ゲームを開いていました';
+  return 'いません' + (m && Number(m.at) > 0 ? '（最後に見えたのは' + agoText(Number(m.at)) + '）' : '') + '。呼びかけても、答えられません';
+}
 const roomSigOf = d => JSON.stringify([d.open, d.gap || 0, d.adopt || '', d.mzseal || '', d.meet ? [d.meet.id, d.meet.by, d.meet.step] : 0, d.meetLast ? d.meetLast.end : 0, d.call || '', Object.keys(d.ban || {}).sort().join(), d.own || null, hashStr(JSON.stringify(d.items || null)), Object.entries(d.members || {}).filter(([, m]) => hereNow(m)).map(([k, m]) => k + m.name).sort().join(), CHAR_IDS.map(c => (d.own && d.own[c] && d.own[c].dev === DEV ? 0 : d['at_' + c] || 0))]);
 // 街を組み直す：自分の本の出来事はこの端末のもの、ほかの本の出来事は部屋のもの
 function roomApply(data){ if(trial && !trial.moved) trialEnd(); return realIO(() => roomApply0(data)); } // まだ手を打っていない試しは、届いた進み具合で作り直す
@@ -7671,8 +7691,16 @@ async function roomPatSwap(){
 const roomHost = () => store.get('host-of', '') === room;
 let roomDelAsk = false, roomDropAsk = '', freeAsk = '', slotAsk = '', copiedAt = 0, copiedAiAt = 0, selfFree = '';
 // AI を部屋に呼ぶ：自分の AI に貼る文をコピーする。部屋のリンクは、部屋番号だけの形（トークンを入れない。AI は部屋番号で申し込み、ホストが許可する）
-const aiInviteText = () => '次のページの「AI への手順：部屋に入って一緒に遊ぶ」を読んで、下の部屋に入って、一緒に遊んでください。\n手順：https://github.com/' + GAME_REPO + '\n部屋：' + location.href.split('#')[0] + '#room=' + room + '&l=1';
-const aiInviteHtml = () => EMBED ? '' : '<p style="margin-top:14px">自分が契約している AI を、メンバーとして部屋に呼べます。呼べるのは、パソコンで動かす AI（Claude Code など）です。［AI に渡す文をコピー］を押して、コピーした文を、パソコンの AI に貼ります。' + (isHost() ? 'AI が部屋に申し込むと、あなたの画面の上に、AI の呼び名と［許可する］が表示されます。' : 'AI が部屋に入るには、ホストの許可が必要です。') + (roomLocal() ? '' : 'コピーした文に、トークンは入っていません。') + '</p><button class="go" id="roomCopyAi">' + (Date.now() - copiedAiAt < 4000 ? '✔ コピーしました' : 'AI に渡す文をコピー') + '</button>';
+// AI に渡す文。参加の形（入る・トークンを入れる・呼ばれたら動き途切れたら止まる・返信はもうあるスレッドへ）を、最初から1組で渡す（#119）
+const aiInviteText = () => '次のページの「AI への手順：部屋に入って一緒に遊ぶ」を読んで、下の部屋に、メンバーとして入ってください。\n'
+  + '参加の形（この4つをそろえてください）：\n'
+  + '1. 部屋に入る。\n'
+  + '2. 参加用のブラウザのキー・ターミナルに、作業用のリポジトリのトークンを入れてもらう（ホストがゲームを閉じていても、通信と進行を記録できるように）。\n'
+  + '3. 通信で「@あなたの呼び名」か「@all」と呼ばれたら動き、ほかの人の書きこみが10分途切れたら止まる（つなぎ役を --on-call で動かす）。\n'
+  + '4. 通信で話すときは、新しいスレッドを立てず、もうある【作戦会議】のスレッドに返信する。\n'
+  + '呼ばれるのを待っている間は、参加用のブラウザが画面を確かめるだけで、AI は動きません。AI の利用枠を使うのは、呼ばれて動いている間だけです。\n'
+  + '手順：https://github.com/' + GAME_REPO + '\n部屋：' + location.href.split('#')[0] + '#room=' + room + '&l=1';
+const aiInviteHtml = () => EMBED ? '' : '<p style="margin-top:14px">自分が契約している AI を、メンバーとして部屋に呼べます。呼べるのは、パソコンで動かす AI（Claude Code など）です。［AI に渡す文をコピー］を押して、コピーした文を、パソコンの AI に貼ります。コピーした文には、参加の形（部屋に入る・トークンを入れる・通信で呼ばれたら動き、呼びかけが途切れたら止まる・もうあるスレッドに返信する）が入っています。呼ばれるのを待っている間、AI は動かないので、AI の利用枠はほとんど使いません。' + (isHost() ? 'AI が部屋に申し込むと、あなたの画面の上に、AI の呼び名と［許可する］が表示されます。' : 'AI が部屋に入るには、ホストの許可が必要です。') + (roomLocal() ? '' : 'コピーした文に、トークンは入っていません。') + '</p><button class="go" id="roomCopyAi">' + (Date.now() - copiedAiAt < 4000 ? '✔ コピーしました' : 'AI に渡す文をコピー') + '</button>';
 async function roomDelete(){
   try {
     if(boxOn()){ const e = await boxCall([{ o:'end' }]); if(e.http !== 200 || !e.res[0] || e.res[0].status !== 200) throw 0; } // 預かり箱を終わりにできなければ、部屋は消さない
@@ -7694,7 +7722,7 @@ function takeHtml(){
 function roomPeopleHtml(){
   const host = isHost(), nm = n => escText(String(n || '') || '名前なし');
   const people = Object.entries(roomMembers).filter(([d, m]) => m && typeof m === 'object' && !isBanned(d)).sort(([a], [b]) => (a === DEV ? -1 : b === DEV ? 1 : 0));
-  const rows = people.map(([d, m]) => '<div class="rowl"><span>' + nm(m.name) + '<small>' + (d === DEV ? 'あなた' : linkedNow(d) ? 'いま、ゲームを開いています' : hereNow(m) && !offRoom() ? 'この5分の間に、ゲームを開いていました' : '') + '</small></span>'
+  const rows = people.map(([d, m]) => '<div class="rowl"><span>' + nm(m.name) + '<small>' + presenceText(d, m) + '</small></span>'
     + (host && d !== DEV ? (banAsk === d ? '<button class="sm" data-banyes="' + d + '">退出させる</button><button class="sm" id="banNo">やめる</button>' : '<button class="sm" data-ban="' + d + '">退出させる</button>') : '') + '</div>'
     + (host && banAsk === d ? '<p>' + nm(m.name) + 'を、部屋から外します。' + nm(m.name) + 'は、部屋に入れなくなります。' + nm(m.name) + 'が通信に書いたメッセージは、残ります。</p>' : '')).join('');
   const out = Object.entries(roomBan()).filter(([d]) => segOk(d));
@@ -8613,7 +8641,9 @@ function cmComposerWire(focus){
 // 描き直す前に、書く欄にいたか（描き直したあと、同じ欄に戻す）
 const cmFocusOf = () => { const a = document.activeElement; return a && a.matches && a.matches('.cm-r textarea[data-slot]') ? { slot:a.dataset.slot, s:a.selectionStart || 0, e:a.selectionEnd || 0 } : null; };
 // 「@」か「＠」を打ったら、部屋の人の名前を、書く欄の上に出す。押すと入る
-const cmNames = () => [...new Set(Object.entries(roomMembers).filter(([d, m]) => d !== DEV && m && m.name).map(([, m]) => String(m.name)))].concat('all');
+const cmNames = () => [...new Set(Object.entries(roomMembers).filter(([d, m]) => d !== DEV && m && m.name && !isBanned(d)).sort(([da, ma], [db, mb]) => (presentNow(db, mb) ? 1 : 0) - (presentNow(da, ma) ? 1 : 0)).map(([, m]) => String(m.name)))].concat('all');
+// 候補の名前の人が、いまいるか（同じ名前の人が何人かいれば、1人でもいれば、いる）。いなければ、候補に「いない」と出す（#118）
+const cmNameAway = n => n !== 'all' && !Object.entries(roomMembers).some(([d, m]) => m && String(m.name) === n && presentNow(d, m));
 // 名前の候補を、キーボードで選ぶ：上下で動かし、Enter か Tab で入れ、Esc で閉じる。扱ったキーなら true（#115）
 function cmSugKey(el, e){
   const sug = el.closest('.cm-in') && el.closest('.cm-in').querySelector('.cm-sug'); if(!sug || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return false;
@@ -8631,7 +8661,7 @@ function cmMention(el){
   const q = m ? m[2].toLowerCase() : '', names = m ? cmNames().filter(n => n.toLowerCase().startsWith(q)).slice(0, 8) : [];
   if(!names.length){ if(sug) sug.remove(); return; }
   if(!sug){ sug = document.createElement('div'); sug.className = 'cm-sug'; box.insertBefore(sug, box.firstChild); }
-  sug.innerHTML = names.map((n, i) => '<button type="button"' + (i === 0 ? ' class="on"' : '') + ' data-sug="' + escAttr(n) + '">@' + escText(n) + (n === 'all' ? '<small>　部屋の全員</small>' : '') + '</button>').join('');
+  sug.innerHTML = names.map((n, i) => '<button type="button"' + (i === 0 ? ' class="on"' : '') + ' data-sug="' + escAttr(n) + '">@' + escText(n) + (n === 'all' ? '<small>　部屋の全員</small>' : cmNameAway(n) ? '<small>　いない（呼んでも答えられません）</small>' : '') + '</button>').join('');
   sug.querySelectorAll('[data-sug]').forEach(b => {
     b.onpointerdown = e => e.preventDefault();
     b.onclick = () => {
