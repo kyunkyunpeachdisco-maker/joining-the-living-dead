@@ -613,7 +613,7 @@ const needMet = (n, self) => {
 };
 const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length > 0 || !!(room && store.get('own', {})[id]) || needMet(CHARS[id].need, id);
 const openIds = () => CHAR_IDS.filter(bookOpen);
-const APP_VERSION = 'v0.3.89';
+const APP_VERSION = 'v0.3.90';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
 const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '__BUILD__';
 const EMBED = /*EMBED*/null/*EMBED*/;
@@ -1691,7 +1691,7 @@ const PROPS = {
   bars(T, g, o){ const w = o.w || 4, m = M(T, 0x2a2c2e); for(let x = -w / 2; x <= w / 2; x += .28) g.add(box(T, .05, 2.6, .05, m, x, 1.3, 0)); g.add(box(T, w, .08, .08, m, 0, 2.55, 0), box(T, w, .08, .08, m, 0, 1.2, 0)); },
   crate(T, g, o){ g.add(box(T, o.s || .9, o.s || .9, o.s || .9, M(T, 0x6a5a3a), 0, (o.s || .9) / 2, 0)); },
   crates(T, g){ [[0, 0, 0], [.95, 0, .1], [.45, .9, 0], [-.2, 0, 1]].forEach(([x, y, z]) => g.add(box(T, .9, .9, .9, M(T, 0x6a5a3a), x, y + .45, z))); },
-  car(T, g, o){ g.add(box(T, 1.8, .8, 3.8, M(T, o.c || 0x2a3a5a), 0, .6, 0), box(T, 1.6, .6, 2, M(T, 0x1a1a1e), 0, 1.3, -.2)); if(o.police){ g.add(glow(T, .5, .12, .2, 0xff2020, -.3, 1.66, -.2), glow(T, .5, .12, .2, 0x2040ff, .3, 1.66, -.2)); } },
+  car(T, g, o){ carModel(T, g, { c:o.c || 0x2a3a5a, police:o.police }); }, // 古い場面の車も、共通の車（#111）
   bench(T, g){ const m = M(T, 0x2c3a4a); g.add(box(T, 2, .45, .55, m, 0, .23, 0), box(T, 2, .55, .1, m, 0, .7, -.25)); },
   table(T, g){ const m = M(T, 0x4a3a2a); g.add(box(T, 1.6, .08, 1, m, 0, .75, 0), box(T, .1, .75, .1, m, 0, .37, 0)); },
   cabinet(T, g){ g.add(box(T, .6, 1.3, .6, M(T, 0x5a6066), 0, .65, 0)); [.3, .7, 1.1].forEach(y => g.add(box(T, .2, .04, .01, M(T, 0x22282c), 0, y, .31))); },
@@ -1783,14 +1783,7 @@ const PROPS = {
     if(o.wire) [-.8, 0, .8].forEach(x => g.add(box(T, .03, .03, Math.abs(o.wire), new T.MeshBasicMaterial({ color:0x18181a }), x, 7.5, o.wire / 2)));
     if(o.lamp) g.add(box(T, 1.6, .08, .08, M(T, 0x5a5e62), .8, 6.2, 0), box(T, .5, .12, .25, M(T, 0x8a8e92), 1.5, 6.15, 0));
   },
-  sedan(T, g, o){
-    const col = o.c || 0x3a4a5a, body = M(T, col), dark = M(T, 0x17181a), glass = new T.MeshBasicMaterial({ color:0x202a33 }), van = o.van;
-    g.add(shade(T, 2.5, 4.9, .5, .2, .4), box(T, 1.78, .58, 4.3, body, 0, .6, 0), box(T, 1.8, .16, 4.36, dark, 0, .32, 0));
-    g.add(box(T, 1.6, van ? .85 : .5, van ? 3 : 2.2, body, 0, van ? 1.3 : 1.12, van ? -.5 : -.25), box(T, 1.63, van ? .45 : .34, van ? 2.7 : 1.9, glass, 0, van ? 1.42 : 1.14, van ? -.5 : -.25), box(T, 1.42, van ? .45 : .34, van ? 3.03 : 2.23, glass, 0, van ? 1.42 : 1.14, van ? -.5 : -.25));
-    [[-.9, 1.4], [.9, 1.4], [-.9, -1.4], [.9, -1.4]].forEach(([x, z]) => { const wh = new T.Mesh(new T.CylinderGeometry(.34, .34, .24, 8), dark); wh.rotation.z = Math.PI / 2; wh.position.set(x, .34, z); g.add(wh); });
-    g.add(glow(T, .36, .14, .04, 0xe8e2c8, -.6, .66, 2.16), glow(T, .36, .14, .04, 0xe8e2c8, .6, .66, 2.16), glow(T, .4, .14, .04, 0x9a1c1c, -.6, .7, -2.16), glow(T, .4, .14, .04, 0x9a1c1c, .6, .7, -2.16));
-    if(o.mark) g.add(box(T, .02, .4, 1.6, new T.MeshBasicMaterial({ color:o.mark }), .9, .66, -.2), box(T, .02, .4, 1.6, new T.MeshBasicMaterial({ color:o.mark }), -.9, .66, -.2));
-  },
+  sedan(T, g, o){ g.add(shade(T, 2.5, 4.9, .5, .2, .4)); carModel(T, g, o); },
   bus(T, g, o){
     const dark = M(T, 0x17181a), glass = new T.MeshBasicMaterial({ color:o.lit ? 0xc8b878 : 0x25303a });
     g.add(shade(T, 3.2, 9.8, .5, .2, .4), box(T, 2.5, 2.5, 9, M(T, o.c || 0xd6d2c2), 0, 1.7, 0), box(T, 2.53, .45, 9.03, M(T, 0x2a6a8a), 0, 1.25, 0), box(T, 2.54, .8, 8, glass, 0, 2.25, -.2), box(T, 2.2, 1, .06, glass, 0, 2.1, 4.5));
@@ -4161,6 +4154,44 @@ function psxTex(T, w, h, draw, rx = 1, ry = 1){
 }
 function box(T, w, h, d, mat, x, y, z){ const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); return m; }
 function flat(T, w, d, mat, x, y, z, rot = 0){ const m = new T.Mesh(new T.PlaneGeometry(w, d), mat); m.rotation.x = -Math.PI / 2; m.rotation.z = rot; m.position.set(x, y, z); return m; }
+// ===== 車（全部の場面で使う共通の作り。#111）=====
+// 横から見た形（後ろ→トランク→後ろの窓→屋根→前の窓→ボンネット→前）を、車の幅だけ伸ばして作る。ボディとキャビンの段差が、形で出る
+// 窓は前・後ろ・横に分けて貼り、横の窓は柱で2枚に区切る。タイヤは大きめで、灰色のホイールを付ける。前に白いライト、後ろに赤いライト、前後に黒いバンパー
+// o.c：色　o.van：ワゴン（屋根が後ろまで続く）　o.mark：横の帯の色（救急・選挙の車）　o.police：屋根に赤と青のライト
+function carModel(T, g, o){
+  const W = 1.76, body = M(T, o.c || 0x3a4a5a), dark = M(T, 0x17181a), glass = new T.MeshBasicMaterial({ color:0x2c3a46, side:T.DoubleSide }), rim = M(T, 0x9a9c9e), van = !!o.van;
+  // 横から見た形（[前後 z, 高さ y]）
+  const P = van ? [[-2.15, .3], [-2.15, 1.6], [-2.05, 1.68], [.5, 1.68], [1.25, 1.02], [2.02, .92], [2.15, .78], [2.15, .3]]
+                : [[-2.15, .3], [-2.15, .86], [-1.55, .92], [-1.2, .97], [-.75, 1.46], [.45, 1.46], [1.1, .97], [2.0, .88], [2.15, .76], [2.15, .3]];
+  const sh = new T.Shape(); P.forEach(([z, y], i) => (i ? sh.lineTo(z, y) : sh.moveTo(z, y)));
+  const geo = new T.ExtrudeGeometry(sh, { depth:W, bevelEnabled:false }); geo.translate(0, 0, -W / 2); geo.rotateY(-Math.PI / 2); // 押し出しの向きを車の幅（x）に、形の横を車の前後（z、前が +）にする
+  g.add(new T.Mesh(geo, body));
+  // 窓：前の窓・後ろの窓（斜めの面に、少し浮かせて貼る）
+  const slope = (z1, y1, z2, y2) => { // 下の端（z1, y1）から上の端（z2, y2）への斜めの面に、外へ少し浮かせて貼る
+    const dz = z2 - z1, dy = y2 - y1, len = Math.hypot(dz, dy), m = new T.Mesh(new T.PlaneGeometry(W - .22, len * .82), glass);
+    m.rotation.x = Math.atan2(dz, dy); // 板の縦を、斜めの向きにそろえる
+    let ny = -dz / len, nz = dy / len; if(ny < 0){ ny = -ny; nz = -nz; } // 外向き（上向き）の向き
+    m.position.set(0, (y1 + y2) / 2 + ny * .02, (z1 + z2) / 2 + nz * .02); return m; };
+  if(van) g.add(slope(1.25, 1.02, .5, 1.68)); else g.add(slope(1.1, .97, .45, 1.46), slope(-1.2, .97, -.75, 1.46));
+  // 横の窓：屋根の下の帯。柱で区切る
+  const side = van ? { z0:-1.95, z1:.95, y0:1.08, y1:1.56 } : { z0:-1.05, z1:.92, y0:1.02, y1:1.38 };
+  for(const sx of [-1, 1]){
+    const wy = (side.y0 + side.y1) / 2, wh = side.y1 - side.y0, wz = (side.z0 + side.z1) / 2, wl = side.z1 - side.z0;
+    g.add(box(T, .02, wh, wl, glass, sx * (W / 2 + .01), wy, wz));
+    for(const pz of van ? [-.95, 0] : [-.08]) g.add(box(T, .03, wh + .02, .12, body, sx * (W / 2 + .02), wy, pz)); // 柱
+    if(o.mark) g.add(box(T, .02, .22, 3.2, new T.MeshBasicMaterial({ color:o.mark }), sx * (W / 2 + .01), .62, -.1)); // 横の帯
+  }
+  // タイヤとホイール
+  for(const [x, z] of [[-.8, 1.38], [.8, 1.38], [-.8, -1.38], [.8, -1.38]]){
+    const t = new T.Mesh(new T.CylinderGeometry(.38, .38, .28, 10), dark); t.rotation.z = Math.PI / 2; t.position.set(x, .38, z); g.add(t);
+    const h = new T.Mesh(new T.CylinderGeometry(.17, .17, .3, 8), rim); h.rotation.z = Math.PI / 2; h.position.set(x + Math.sign(x) * .005, .38, z); g.add(h);
+  }
+  // バンパー・前の格子・ライト
+  g.add(box(T, W + .06, .2, .14, dark, 0, .38, 2.18), box(T, W + .06, .2, .14, dark, 0, .38, -2.18), box(T, .7, .16, .04, dark, 0, .6, 2.17));
+  g.add(glow(T, .38, .16, .04, 0xf4eed2, -.62, .62, 2.17), glow(T, .38, .16, .04, 0xf4eed2, .62, .62, 2.17));
+  g.add(glow(T, .4, .16, .04, 0xc02020, -.62, .7, -2.17), glow(T, .4, .16, .04, 0xc02020, .62, .7, -2.17));
+  if(o.police) g.add(box(T, 1.0, .1, .3, dark, 0, (van ? 1.68 : 1.46) + .05, -.1), glow(T, .42, .14, .26, 0xff2020, -.24, (van ? 1.68 : 1.46) + .16, -.1), glow(T, .42, .14, .26, 0x2040ff, .24, (van ? 1.68 : 1.46) + .16, -.1));
+}
 function glow(T, w, h, d, color, x, y, z){ return box(T, w, h, d, new T.MeshBasicMaterial({ color }), x, y, z); }
 const tileTex = (T, a, b, rx, ry) => psxTex(T, 16, 16, (g, w, h) => {
   g.fillStyle = a; g.fillRect(0, 0, w, h); g.fillStyle = b; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
@@ -5038,7 +5069,7 @@ const PLACE_SCENES = {
       });
     }
     // 事故車
-    const car = new T.Group(); car.add(box(T, 1.8, .8, 3.8, psxMat(T, { color:0x6a1a1a }), 0, .6, 0), box(T, 1.6, .6, 2, psxMat(T, { color:0x1a1a1e }), 0, 1.3, -.2));
+    const car = new T.Group(); carModel(T, car, { c:0x6a1a1a }); // 共通の車（#111）
     car.position.set(1.4, 0, -3); car.rotation.y = .7; car.rotation.z = .08; scene.add(car);
     const fire = new T.PointLight(0xff7020, 1.8, 7, 1.6); fire.position.set(1.4, 1.4, -2.4); scene.add(fire);
     scene.add(new T.AmbientLight(0x1a2030, 1.3)); const moonS = new T.DirectionalLight(0x8090b0, .5); moonS.position.set(-3, 10, 2); scene.add(moonS);
@@ -5809,8 +5840,8 @@ function soloDistHtml(){
   const n = soloCount(), has = n || Object.keys(overlay.keys || {}).length, esc = t => escText(t).replace(/"/g, '&quot;');
   if(!has && !(ghLinked() && store.get('pub-repo', ''))) return '<div class="scr-state">まだ編集内容がありません。本文の下の「✎ 編集する」から内容を書き換えると、ここから公開・共有できます。</div>';
   return '<div class="scr-state on">変更点<b>' + n + ' 件</b></div>'
-    + '<div class="step"><div class="n">方法 1</div><h3>ファイルで共有</h3><p>ゲームを1つのファイルに書き出して送ります。受け取った人はブラウザで開くと遊べます。</p><button class="go" id="soloExport">ファイルで書き出す</button></div>'
-    + '<div class="step"><div class="n">方法 2</div><h3>リンクで公開</h3><p>公開用の URL を発行して送ります。受け取った人はリンクを開くと遊べます。</p>'
+    + '<div class="step"><div class="n">方法 1</div><h3>ファイルで共有</h3><p>受け取った人は、ファイルをブラウザで開くと遊べます。</p><button class="go" id="soloExport">ファイルで書き出す</button></div>'
+    + '<div class="step"><div class="n">方法 2</div><h3>リンクで公開</h3><p>受け取った人は、リンクを開くと遊べます。</p>'
       + (ghLinked()
         ? '<label class="lab">公開用リポジトリ</label><input id="soloPubRepo" placeholder="yourname/joining-the-living-dead-share" value="' + esc(store.get('pub-repo', '')) + '" autocomplete="off"><input id="pubMemo" maxlength="60" placeholder="この版のメモ（何を変えたか）" autocomplete="off" style="margin-top:8px">' + mzPubCheckHtml() + '<button class="go" id="soloPublish">' + (store.get('pub-done', '') && store.get('pub-done', '') === store.get('pub-repo', '') ? '公開リンクを更新' : '公開リンクを作成') + '</button><p style="margin-top:10px">あとから内容を直したときはもう一度押してください。同じリンクのまま最新版へ更新されます。</p>' + (store.get('pub-repo', '') ? pubVersHtml() : '')
         : '<p>リポジトリを設定すると、ボタン1つでリンクを作れます。</p><button class="sm" id="toLink">リポジトリ設定</button>'
@@ -5870,6 +5901,15 @@ function kgExpText(exp){
 // いま使っているトークンが、キー・ターミナルのものか
 const kgUsed = () => { const g = kgOwn(); return !!g && ghPat() === g.pat; };
 // キー・ターミナルの設定画面を、新しいタブで開くボタン（戻り先は、このゲームの番地。# は付けない）。keygate.js が読めなければ ''
+// 部屋のリポジトリのトークンが、キー・ターミナルに登録してあるか（値は出さず、名前と期限だけ）と、ターミナルへのボタン（#121）
+function kgRoomRepo(){ return room ? (roomLocal() ? store.get('repo-hint', '') : ghRepo()) : kgFindRepo() || store.get('gh-repo', ''); }
+function kgRoomInfo(repo){ if(!repo || !window.keygate) return null; try { return keygate.getTokenInfo(repo, 'owner-rw') || keygate.getTokenInfo(repo, 'friend-rw'); } catch(e){ return null; } }
+function kgRoomStateHtml(){
+  if(EMBED) return '';
+  const repo = kgRoomRepo(), info = kgRoomInfo(repo), btn = kgSetupBtn();
+  return '<div class="scr-state' + (info ? ' on' : '') + '" style="margin-top:10px">' + (info ? 'キー・ターミナル：' + escText(repo) + ' のトークンを登録済み（' + kgExpText(info.expires) + '）' : repo ? 'キー・ターミナル：' + escText(repo) + ' のトークンは、まだ登録していません' : 'キー・ターミナル：トークンは、まだ登録していません') + '</div>' + btn;
+}
+const kgMenuState = () => { const r = kgRoomRepo(), i = kgRoomInfo(r); return i ? '登録済み' : '未登録'; };
 function kgSetupBtn(){ try { return '<a class="go" id="kgSetup" href="' + escAttr(keygate.setupUrl({ app:KG_APP, role:'owner-rw', back:location.origin + location.pathname })) + '" target="_blank" rel="noopener">キー・ターミナルで設定する</a>'; } catch(e){ return ''; } }
 function ownLinkPanelHtml(){
   const pub = store.get('pub-repo', ''), savedRepo = LS.get('gh-repo', ''), saved = !!savedRepo && !!LS.get('gh-pat', ''), g = kgOwn(), btn = kgSetupBtn();
@@ -7821,14 +7861,14 @@ function roomWorksHtml(host){
 function roomPanelHtml(){
   const head = '<div class="fb panel">', note = (selfNote && room ? '<div class="note">' + SELF_NOTE + '</div>' : '') + (roomNote ? '<div class="note">' + escText(roomNote) + '</div>' : '');
   if(!room) return '<div class="scr"><h2 class="scr-h">' + (TEST_BUILD ? 'みんなで遊ぶ・作る' : 'みんなで遊ぶ') + '</h2><p class="scr-lead">1人1冊ずつ担当し、それぞれの端末から同時に遊べます。' + (TEST_BUILD ? '部屋の中では共同編集もできます。' : '') + '</p>'
-    + (roomHist().length ? '<div class="step"><div class="n">前に入った部屋</div><h3>前に入った部屋に戻る</h3><p>部屋番号を控えていなくても、ここから入れます。</p>' + roomHist().map(h => { const d = new Date(h.at); return '<div class="rowl"><span>' + h.code + '<small>' + (h.host ? 'あなたが作った部屋' : '招待された部屋') + '　' + (d.getMonth() + 1) + '月' + d.getDate() + '日に入りました</small></span>' + (roomDropAsk === h.code ? '<button class="sm" data-roomdropyes="' + h.code + '">消す</button><button class="sm" id="roomDropNo">やめる</button></div><p>部屋 ' + h.code + ' での' + (h.local && h.host ? '進行が消え、ほかの人も遊べなくなります。' : h.local ? '進行のうち、ホストにまだ届いていない分が消えます。' : '進行のうち、まだ共有されていない分が消えます。') + '</p>' : '<button class="sm" data-roomback="' + h.code + '">入る</button><button class="sm" data-roomdrop="' + h.code + '">一覧から消す</button></div>'); }).join('') + '</div>' : '')
+    + (roomHist().length ? '<div class="step"><div class="n">前に入った部屋</div><h3>前に入った部屋に戻る</h3>' + roomHist().map(h => { const d = new Date(h.at); return '<div class="rowl"><span>' + h.code + '<small>' + (h.host ? 'あなたが作った部屋' : '招待された部屋') + '　' + (d.getMonth() + 1) + '月' + d.getDate() + '日に入りました</small></span>' + (roomDropAsk === h.code ? '<button class="sm" data-roomdropyes="' + h.code + '">消す</button><button class="sm" id="roomDropNo">やめる</button></div><p>部屋 ' + h.code + ' での' + (h.local && h.host ? '進行が消え、ほかの人も遊べなくなります。' : h.local ? '進行のうち、ホストにまだ届いていない分が消えます。' : '進行のうち、まだ共有されていない分が消えます。') + '</p>' : '<button class="sm" data-roomback="' + h.code + '">入る</button><button class="sm" data-roomdrop="' + h.code + '">一覧から消す</button></div>'); }).join('') + '</div>' : '')
     + '<div class="step"><div class="n">ホスト（部屋を作る）</div><h3>部屋を作って招待する</h3>'
-      + '<p>部屋を作ると「招待リンクをコピー」が表示されます。リンクを送ってメンバーを呼びます（相手は登録不要です）。</p>'
-      + '<p>部屋で使う作品：' + escText(workName(work)) + '（タイトル画面の［作品一覧］で替えられます）</p>' + (ghLinked() ? '<h3 style="margin-top:14px">遊ぶ部屋</h3>' : '') + '<p>相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。</p><p>あなたがゲームを閉じている間も、許可したメンバーの進行は共有されます。</p>'
+      + '<p>招待された人は、登録なしで、招待リンクから入れます。</p>'
+      + '<p>部屋では、あなたが今開いている作品「' + escText(workName(work)) + '」を、メンバー全員で遊びます。ほかの作品で部屋を作るときは、先にタイトル画面の［作品一覧］で、その作品を開きます。</p>' + (ghLinked() ? '<h3 style="margin-top:14px">遊ぶ部屋</h3>' : '') + '<p>相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。</p><p>あなたがゲームを閉じている間も、許可したメンバーの進行は共有されます。</p>'
       + '<button class="go" id="roomPlay">' + (ghLinked() ? '遊ぶ部屋を作る' : '部屋を作る') + '</button>'
       + (ghLinked() ? '<h3 style="margin-top:20px">一緒に作る部屋</h3><p>メンバー全員が、部屋の作品を書き換えて、作業用リポジトリに保存できます。招待リンクに、作業用リポジトリへ書き込めるトークンが入ります。進行とチャット履歴は、作業用リポジトリに保存されます。ホストがゲームを閉じている間も、メンバーの進行は共有されます。</p><button class="go" id="roomNew">一緒に作る部屋を作る</button>' : '') + '</div>'
     + '<div class="step"><div class="n">招待された人</div><h3>部屋に入る</h3>'
-      + '<p>招待リンクを受け取った場合はそのまま開いてください。部屋番号を受け取った場合は下に入力します。</p>'
+      + '<p>招待リンクを受け取ったときは、リンクを開くだけで入れます。</p>'
       + '<input id="roomCode" placeholder="部屋番号（8文字）" maxlength="8" autocapitalize="characters" autocomplete="off"><button class="go" id="roomJoinBtn">この番号の部屋に入る</button></div>'
     + note + '</div>';
   const own = store.get('own', {}), host = roomHost(), off = offRoom() ? ' disabled' : '';
@@ -7845,13 +7885,13 @@ function roomPanelHtml(){
     + note
     + roomKeyHtml()
     + '<div class="step"><div class="n">呼び名</div><h3>みんなに見える名前</h3><input id="roomName" placeholder="呼び名（本名は入れない）" maxlength="30"></div>'
-    + (host ? '<div class="step"><div class="n">招待</div><h3>人を招待する</h3><p>招待リンクをコピーして送ります。' + (roomLocal() ? (isHost() ? '相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。' : '相手が部屋に入るには、ホストの許可が必要です。ホストが相手を許可できるのは、ホストがゲームを開いている間です。') : isHost() ? 'リンクには書き込み用トークンが含まれるため、参加させたい相手だけに渡してください（漏れた場合は GitHub でトークンを削除すると止められます）。' : '相手は、開くだけで入れます。部屋に入れたい人にだけ渡してください。') + '</p>'
+    + (host ? '<div class="step"><div class="n">招待</div><h3>人を招待する</h3><p>' + (roomLocal() ? (isHost() ? '相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。' : '相手が部屋に入るには、ホストの許可が必要です。ホストが相手を許可できるのは、ホストがゲームを開いている間です。') : isHost() ? 'リンクには書き込み用トークンが含まれるため、参加させたい相手だけに渡してください（漏れた場合は GitHub でトークンを削除すると止められます）。' : '相手は、開くだけで入れます。部屋に入れたい人にだけ渡してください。') + '</p>'
       + '<button class="go" id="roomCopy">' + (Date.now() - copiedAt < 4000 ? '✔ コピーしました' : '招待リンクをコピー') + '</button>' + aiInviteHtml() + '</div>' : '')
     + '<div class="step"><div class="n">本</div><h3>担当する本</h3>'
       + openIds().map(c => { const o = own[c]; return '<div class="rowl"><span>' + CHARS[c].name + 'の本<small>' + (o ? ownerName(o) : 'まだ誰も') + '</small></span>'
         + (o ? (freeAsk === c && o.dev !== DEV ? '<button class="sm" data-freeyes="' + c + '">外す</button><button class="sm" id="freeNo">やめる</button>' : o.dev === DEV || host ? '<button class="sm" data-free="' + c + '"' + off + '>' + (o.dev === DEV ? '保存してロックを外す' : 'ロックを外す') + '</button>' : '') : roomOpen ? '<button class="sm" data-claim="' + c + '"' + off + '>ロックする</button>' : '') + '</div>' + (freeAsk === c && o && o.dev !== DEV ? '<p>' + ownerName(o) + 'は、' + CHARS[c].name + 'の本を進められなくなります。これまでの進行は、残ります。</p>' : '') + (o && o.dev === DEV && c === current && canDrop() ? '<div style="text-align:right;margin:0 0 10px"><button class="sm" id="roomDrop">保存せずにロックを外す</button></div>' : ''); }).join('')
       + (off ? '<p class="note">ホストとつながるまで、ロックの操作はできません。</p>' : '') + '<p style="margin-top:12px">進められるのは自分がロックした本だけです。ロック後、左上の「← 戻る」から本編へ戻ります。</p><p>ロックを外すと別の本に切り替えられ、外した本はほかのメンバーが続きから進められます（ゲームを閉じてもロックは維持されます）。</p></div>'
-    + (host ? '' : '<div class="step"><div class="n">招待</div><h3>人を招待する</h3><p>招待リンクをコピーして送ります。' + (roomLocal() ? (isHost() ? '相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。' : '相手が部屋に入るには、ホストの許可が必要です。ホストが相手を許可できるのは、ホストがゲームを開いている間です。') : isHost() ? 'リンクには書き込み用トークンが含まれるため、参加させたい相手だけに渡してください（漏れた場合は GitHub でトークンを削除すると止められます）。' : '相手は、開くだけで入れます。部屋に入れたい人にだけ渡してください。') + '</p>'
+    + (host ? '' : '<div class="step"><div class="n">招待</div><h3>人を招待する</h3><p>' + (roomLocal() ? (isHost() ? '相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。' : '相手が部屋に入るには、ホストの許可が必要です。ホストが相手を許可できるのは、ホストがゲームを開いている間です。') : isHost() ? 'リンクには書き込み用トークンが含まれるため、参加させたい相手だけに渡してください（漏れた場合は GitHub でトークンを削除すると止められます）。' : '相手は、開くだけで入れます。部屋に入れたい人にだけ渡してください。') + '</p>'
       + '<button class="go" id="roomCopy">' + (Date.now() - copiedAt < 4000 ? '✔ コピーしました' : '招待リンクをコピー') + '</button>' + aiInviteHtml() + '</div>')
     + (roomLocal() ? roomWorksHtml(host) : '')
     + (host && roomLocal() ? '<div class="step"><div class="n">作品</div><p><label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="roomTakeSet" style="width:20px;height:20px;margin:3px 0 0;flex:none"' + (((repoSeen.files[repoBase() + 'room.json'] || {}).data || {}).take === true ? ' checked' : '') + '><span>メンバーが、この部屋の作品を作品一覧に追加するのを許可する</span></label></p></div>' : '')
@@ -7860,7 +7900,7 @@ function roomPanelHtml(){
     + roomPeopleHtml()
     + (host ? '<div class="step"><div class="n">進み方</div><h3>進行の同期幅（作中の時刻）</h3><p>' + (roomGap() ? 'いちばん遅れているメンバーより、作中の時刻で ' + roomGap() + ' 分より先へ進むと、追いつくまで待ちます。' : '朝・午前・昼・午後・夕方・夜の区切りごとに、先に進んだ人がほかのメンバーを待ちます。') + '</p>'
         + '<select id="roomGap">' + [[5, '5分（ほぼ交互に進む）'], [15, '15分'], [30, '30分'], [60, '1時間'], [0, '時間帯の区切りだけ（いちばん待たない）']].map(([n, t]) => '<option value="' + n + '"' + (n === roomGap() ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>' : '')
-    + (host && TEST_BUILD ? '<div class="step"><div class="n">採用</div><h3>編集の反映ルール</h3><p>メンバーの編集内容を全員のゲームへ反映する方法を選びます（変更前から承認待ちの提案はそのまま残ります）。</p><select id="roomAdopt">' + Object.entries(ADOPT_NAMES).map(([v, t]) => '<option value="' + v + '"' + (v === adoptMode() ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' + (mzLoose() && adoptMode() === 'host' ? '<p class="note" style="margin-top:8px">呪いの濃さは、強さ3以上の未封印メタゾンビの強さを全冊分足した値です。呪いの濃さが40以上なので、いまは、ほかの人1人の［賛成］で、書き換えたものが全員のゲームに入ります。メタゾンビを封印して、呪いの濃さが40を下回ると、入れ方が［ホストの承認で反映］に戻ります。</p>' : '') + '</div>' : '')
+    + (host && TEST_BUILD ? '<div class="step"><div class="n">採用</div><h3>編集の反映ルール</h3><p>変える前から承認待ちの提案は、そのまま残ります。</p><select id="roomAdopt">' + Object.entries(ADOPT_NAMES).map(([v, t]) => '<option value="' + v + '"' + (v === adoptMode() ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' + (mzLoose() && adoptMode() === 'host' ? '<p class="note" style="margin-top:8px">呪いの濃さは、強さ3以上の未封印メタゾンビの強さを全冊分足した値です。呪いの濃さが40以上なので、いまは、ほかの人1人の［賛成］で、書き換えたものが全員のゲームに入ります。メタゾンビを封印して、呪いの濃さが40を下回ると、入れ方が［ホストの承認で反映］に戻ります。</p>' : '') + '</div>' : '')
     + (host && mzOn() ? '<div class="step"><div class="n">メタゾンビ</div><h3>封印のタイミング</h3><select id="roomMzSeal"><option value="adopt"' + (mzSealMode() === 'adopt' ? ' selected' : '') + '>編集が反映されたとき</option><option value="propose"' + (mzSealMode() === 'propose' ? ' selected' : '') + '>編集時すぐ</option></select></div>' : '')
     + (host && mzOn() ? '<div class="step"><div class="n">通話</div><h3>対策会議用の通話リンク</h3><p>ゲーム内に通話機能はないため、外部通話サービス（Discord・Meet・Teams など）のリンクを設定します。</p><input id="roomCallIn" type="url" inputmode="url" autocomplete="off" placeholder="https://…" value="' + escAttr(roomCall) + '" style="font-size:16px;width:100%;box-sizing:border-box"><div class="row" style="margin-top:8px"><button id="roomCallSave">保存する</button></div></div>' : '')
     + (host && TEST_BUILD ? '<div class="step"><div class="n">公開・共有</div><h3>編集内容を共有・公開</h3>'
@@ -7873,7 +7913,7 @@ function roomPanelHtml(){
       + (host ? '<div class="rowl"><span>' + (roomOpen ? '部屋を閉じる' : '部屋を開ける') + '<small>部屋を閉じている間は、誰も本を進められません。</small></span><button class="sm" id="roomToggle">' + (roomOpen ? '閉じる' : '開ける') + '</button></div>'
         + '<div class="rowl"><span>部屋を終了する<small>' + (roomLocal() ? '全員が部屋に入れなくなり、部屋での進行が消えます。' : '全員が部屋に入れなくなります。記録は作業用リポジトリに残ります。') + '</small></span>' + (roomDelAsk ? '<button class="sm" id="roomDelYes">本当に終わりにする</button><button class="sm" id="roomDelNo">やめる</button>' : '<button class="sm" id="roomDel">終了する</button>') + '</div>' : '')
       + '</div>'
-    + '<details class="scr-more"><summary>呼び名や進行の保存先</summary><p>' + (roomLocal() && boxOn() ? '呼び名と進行、［通信］のメッセージ・画像・ファイルは、' + (store.get('box-key', '') ? '暗号化されて、' : '') + 'Cloudflare社のサーバーに保存されます。' + (store.get('box-key', '') ? '暗号を解く鍵は、ホストとメンバーのスマホやパソコンに保存されます。ホストとメンバーの全員がブラウザの保存データを消すと、鍵も消えて、サーバーに保存された内容を誰も読めなくなります。' : '') + 'サーバーに保存された内容は、ホストが部屋を終了したときと、1年間誰もこの部屋でゲームを開かなかったときに消えます。' : roomLocal() ? roomLocalWhere() : '呼び名、書いた話、付けた画像、進行が、リポジトリ（' + escText(ghRepo()) + '）に残ります。' + (isHost() ? '' : '書きこむのは、この端末に登録してあるトークンです（ホストを通しません）。') + '本名や連絡先など、残したくないものは書かないでください。' + (repoOk ? '' : '今は、リポジトリにつながっていません。進めた分は、つながったときに書きます。')) + '</p></details>'
+    + '<details class="scr-more"><summary>呼び名や進行の保存先</summary><p>' + (roomLocal() && boxOn() ? '呼び名と進行、［通信］のメッセージ・画像・ファイルは、' + (store.get('box-key', '') ? '暗号化されて、' : '') + 'Cloudflare社のサーバーに保存されます。' + (store.get('box-key', '') ? '暗号を解く鍵は、ホストとメンバーのスマホやパソコンに保存されます。ホストとメンバーの全員がブラウザの保存データを消すと、鍵も消えて、サーバーに保存された内容を誰も読めなくなります。' : '') + 'サーバーに保存された内容は、ホストが部屋を終了したときと、1年間誰もこの部屋でゲームを開かなかったときに消えます。' : roomLocal() ? roomLocalWhere() : '呼び名、書いた話、付けた画像、進行が、リポジトリ（' + escText(ghRepo()) + '）に残ります。' + (isHost() ? '' : '書きこむのは、この端末に登録してあるトークンです（ホストを通しません）。') + '本名や連絡先など、残したくないものは書かないでください。' + (repoOk ? '' : '今は、リポジトリにつながっていません。進めた分は、つながったときに書きます。')) + '</p>' + kgRoomStateHtml() + '</details>'
     + '</div>';
 }
 // 巻き戻し：ロックを取ってから「ロックを外す」を押すまでの自分の手は、直近 100 手まで取り消せる（部屋の中では 10 手まで。端末の保存の枠を、使いすぎないため）。
@@ -8072,7 +8112,7 @@ function render(){
       + (room || !CUSTOM && ghLinked() ? mrow('soloPullBtn', '更新', soloPullNote) : '')
       + (!room && !EMBED ? mrow('distbtn', '公開・共有') : '')
       + (room ? '' : mrow('linkbtn', 'リポジトリの設定', ghLinked() ? '済み' : '', linkPanel)) : ''],
-    ['etc', 'その他', mrow('helpbtn', '遊び方') + (TEST_BUILD ? mrow('makebtn', '作り方') : '') + mrow('sndbtn', 'サウンド', Snd.on ? 'ON' : 'OFF')
+    ['etc', 'その他', (EMBED ? '' : mrow('kgbtn', 'キー・ターミナル（トークン）', kgMenuState())) + mrow('helpbtn', '遊び方') + (TEST_BUILD ? mrow('makebtn', '作り方') : '') + mrow('sndbtn', 'サウンド', Snd.on ? 'ON' : 'OFF')
       + (room ? '' : (EMBED ? '' : mrow('packbtn', '作品一覧', escText(workName(work)))) + mrow('titlebtn', 'タイトルへ') + mrow('reset', '最初から', '', false, 'reset'))],
   ].filter(x => x[2]);
   if(!menuSets.some(x => x[0] === menuTab)) menuTab = menuSets[0][0];
@@ -8497,6 +8537,7 @@ function render(){
   on('helpbtn', () => { menuOpen = false; howPage = 0; howBack = null; howKind = 'play'; front = 'how'; frontRender(); });
   on('makebtn', () => { menuOpen = false; howPage = 0; howBack = null; howKind = 'make'; front = 'how'; frontRender(); });
   on('sndbtn', () => { sndToggle(); render(); });
+  on('kgbtn', () => { try { window.open(keygate.setupUrl({ app:KG_APP, role:'owner-rw', back:location.origin + location.pathname }), '_blank', 'noopener'); } catch(e){} }); // キー・ターミナルを新しいタブで開く（#121）
   on('titlebtn', () => { menuOpen = false; front = 'title'; frontRender(); });
   on('mapbtn', () => { showMap = !showMap; render(); window.scrollTo(0, 0); });
   on('reset', () => {
