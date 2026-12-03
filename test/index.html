@@ -615,7 +615,7 @@ const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length 
 const openIds = () => CHAR_IDS.filter(bookOpen);
 const APP_VERSION = '__APP_VERSION__';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
-const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-12-01 13:50 f53aba0';
+const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-12-03 23:31 de656fe';
 const EMBED = /*EMBED*/null/*EMBED*/;
 const GAME_REPO = 'kyunkyunpeachdisco-maker/joining-the-living-dead', FEEDBACK_KINDS = ['文章', '選択肢', '不具合', '追加の案', 'その他'];
 const BOOKS = {};
@@ -8349,17 +8349,25 @@ function uidMake(){ let u = uidNow(); if(!u){ u = 'u' + Array.from(crypto.getRan
 function uidTake(o){ if(o && uidOk(o.uid) && o.uid !== uidNow()) store.set('uid', o.uid); }
 const uidOut = () => { const u = TEST_BUILD && !CUSTOM ? uidMake() : uidNow(); return u ? { uid:u } : {}; };
 // ===== 書き換えのロック =====
-// 作品のロック：どの部屋（1人のときは solo-端末）が、その作品を書き換えているか。リポジトリのある作品は book/lock.json、ない作品は作った人の端末に置く。30分書き換えがなければ、ほかの部屋が取れる
+// 作品のロック：どの部屋（1人のときは solo-端末）が、その作品を書き換えているか。リポジトリのある作品は book/lock.json、ない作品は作った人の端末に置く。2時間書き換えがなければ、ほかの部屋が取れる（#130）
+// 編集の画面を開いている間は、5分おきに時刻を新しくする。遊ぶ部屋は、作品のリポジトリに書かないので、取らない
+const WORK_STALE = 2 * 60 * 60000;
 const lockMe = () => room || 'solo-' + DEV;
 let lockAt = 0;
 async function workLock(force){
-  if(!force && Date.now() - lockAt < 5 * 60000) return { ok:true };
+  if(room && roomLocal()) return { ok:true };
   const repo = ghRepo(), pat = ghPat(), me = lockMe(), next = () => ({ v:1, who:me, dev:DEV, name:store.get('fb-name', '').slice(0, 30), at:Date.now() });
-  const busy = q => !!q && typeof q === 'object' && q.who !== me && q.dev !== DEV && Date.now() - (Number(q.at) || 0) < STALE;
+  const busy = q => !!q && typeof q === 'object' && q.who !== me && q.dev !== DEV && Date.now() - (Number(q.at) || 0) < WORK_STALE;
+  const fresh = !force && Date.now() - lockAt < 5 * 60000; // 5分以内は、書き直さない
   let cur = null;
-  if(!(repo && pat)){ cur = outside(() => store.get('wlock', null)); if(!force && busy(cur)) return { ok:false, by:cur }; outside(() => store.set('wlock', next())); lockAt = Date.now(); return { ok:true }; }
+  if(!(repo && pat)){ if(fresh) return { ok:true }; cur = outside(() => store.get('wlock', null)); if(!force && busy(cur)) return { ok:false, by:cur }; outside(() => store.set('wlock', next())); lockAt = Date.now(); return { ok:true }; }
   try {
     const api = (path, opt = {}) => fetch('https://api.github.com/repos/' + repo + '/contents/' + path + (opt.method ? '' : '?t=' + Date.now()), { method:opt.method || 'GET', body:opt.body ? JSON.stringify({ ...JSON.parse(opt.body), committer:GH_WHO, author:GH_WHO }) : undefined, headers:{ Authorization:'Bearer ' + pat, Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28' } });
+    if(fresh){ // 書き直さないときも、ほかの部屋に代わられていないかは、毎回見る（代わられたのに、5分のあいだ書けていた。#130）
+      const g = await api('book/lock.json');
+      if(g.status === 200){ cur = clean(ghDecode(await g.json())); if(busy(cur)){ lockAt = 0; return { ok:false, by:cur }; } }
+      return { ok:true };
+    }
     const w = await ghWrite('book/lock.json', meta => { cur = meta ? clean(ghDecode(meta)) : null; return !force && busy(cur) ? null : { message:'作品のロック', content:b64(JSON.stringify(next())) }; }, { api });
     if(w.status === 200){ lockAt = Date.now(); return { ok:true }; }
     return w.status === 412 ? { ok:false, by:cur } : { ok:false, net:true };
@@ -8632,6 +8640,7 @@ async function pubAgain(sha){
 // 選んだ版を、手元に戻す。手元の書き換えは、その版の中身に置きかわる。書き換えてから出すと、新しい版になる
 async function pubBack(sha){
   const v = (Array.isArray(pubVers) ? pubVers : []).find(x => x.sha === sha); if(!v) return;
+  if(!(room && (!isHost() || roomLocal()))){ const L = await workLock(); if(!L.ok){ if(room) roomNote = lockText(L); else packNote = lockText(L); render(); return; } } // 作品を書くので、作品のロックを取ってから（#130）
   if(room){
     if(!isHost() || roomLocal()) return;
     if(!confirm(verName(v) + ' の中身を、この部屋に戻しますか？\n部屋の採用された書き換えは、' + verName(v) + ' の中身に置きかわります。部屋の全員のゲームが変わります。')) return;
@@ -12661,6 +12670,7 @@ function missHtml(){
     + (isHost() && room ? '<div class="row"><button id="missSave">この一覧をリポジトリに書く（book/report.json）</button></div>' : '') + '</details>';
 }
 async function missSave(){
+  { const L = await workLock(); if(!L.ok){ roomNote = lockText(L); render(); return; } } // book/ に書くので、作品のロックを取ってから（#130）
   try {
     const r = await ghWrite('book/report.json', () => ({ message:'当たらなかった直しの一覧', content:b64(JSON.stringify({ at:Date.now(), base:overlay.base || null, now:baseNow(), misses:missList() }, null, 1)) }));
     if(r.status !== 200) throw r.status;
@@ -14959,6 +14969,9 @@ if(TEST_BUILD && !room && ghLinked() && store.get('gh-own', '') !== ghRepo() && 
   else { store.remove('gh-repo'); store.remove('gh-pat'); render(); }
 }
 if(aiRoomGo && !room) setTimeout(aiRoomMake, 300); // AI と遊ぶ部屋：前の部屋を出たあと、作る
+// 編集の画面を開いている間は、5分おきに作品のロックの時刻を新しくする。ほかの部屋に代わられていたら、知らせる（#130）
+function workBeat(){ if(!editOn || document.visibilityState !== 'visible' || (room && (!isHost() || roomLocal()))) return Promise.resolve(null); lockAt = Math.min(lockAt, Date.now() - 5 * 60000); return workLock().then(L => { if(!L.ok && !L.net){ fbNote = lockText(L); if(!typing()) render(); } return L; }); }
+if(TEST_BUILD) setInterval(workBeat, 5 * 60000);
 if(TEST_BUILD && !room){ soloPull().then(() => { if(store.get('take-save', false)){ store.remove('take-save'); autoSaveSoon(); } }); setInterval(() => { if(document.visibilityState === 'visible') soloPull(); }, 180000); document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') soloPull(); }); }
 // 部屋に入っていれば、開いたとき・画面に戻ったとき・30秒ごとに、ほかの人の進み具合を読みこむ
 if(room){
