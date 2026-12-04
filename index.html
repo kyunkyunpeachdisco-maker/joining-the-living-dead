@@ -613,7 +613,7 @@ const needMet = (n, self) => {
 };
 const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length > 0 || !!(room && store.get('own', {})[id]) || needMet(CHARS[id].need, id);
 const openIds = () => CHAR_IDS.filter(bookOpen);
-const APP_VERSION = 'v0.3.93';
+const APP_VERSION = 'v0.3.94';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
 const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '__BUILD__';
 const EMBED = /*EMBED*/null/*EMBED*/;
@@ -5261,7 +5261,7 @@ function askLock(){
   const old = document.getElementById('lockAskBox'); if(old) old.remove();
   if(!free) return;
   const c = current, box = document.createElement('div'); box.id = 'lockAskBox';
-  box.innerHTML = '<div class="la-shade"></div><div class="la-box" role="dialog" aria-modal="true"><p><b>' + escText(CHARS[c].name) + 'の本</b>を、ロックしますか。</p><p class="la-s">ロックしないと、進行は保存されません。</p><button class="go" id="laYes">ロックする</button><button id="laNo">ロックしない</button></div>';
+  box.innerHTML = '<div class="la-shade"></div><div class="la-box" role="dialog" aria-modal="true"><p><b>' + escText(CHARS[c].name) + 'の本</b>を、ロックしますか？</p><p class="la-s">ロックしないと、進行は保存されません。</p><button class="go" id="laYes">ロックする</button><button id="laNo">ロックしない</button></div>';
   document.body.appendChild(box);
   const close = () => box.remove();
   box.querySelector('#laYes').onclick = () => { close(); if(current === c) takeLock(); };
@@ -5511,7 +5511,7 @@ async function workLock(force){
 }
 const lockWho = L => (String(L.by.who).startsWith('solo-') ? L.by.name || 'ほかの人' : '部屋 ' + L.by.who + ' の人');
 const lockNow = L => '作品「' + workName(work) + '」は、' + lockWho(L) + 'が書き換え中です。';
-const lockText = L => L.net ? '作品「' + workName(work) + '」を書き換えている人がいるか、確かめられません。電波の良い場所で、もう一度［✎ 編集する］を押してください。' : '作品「' + workName(work) + '」は、' + lockWho(L) + 'が書き換えているので、自分は書き換えられません。';
+const lockText = L => L.net ? '作品「' + workName(work) + '」を書き換えている人がいるか、確かめられません。通信環境の良い場所で、もう一度［✎ 編集する］を押してください。' : '作品「' + workName(work) + '」は、' + lockWho(L) + 'が書き換えているので、自分は書き換えられません。';
 // 本のロック：部屋では、その本をロックしている人だけが、その本を書き換えられる。遊び方・作り方の文は、合わせて1つ（guide）
 const unitName = u => u === 'guide' ? '遊び方・作り方の文' : CHARS[u] ? CHARS[u].name + 'の本' : 'この本';
 const roomCfg = () => (room && (repoSeen.files['rooms/' + room + '/room.json'] || {}).data) || {};
@@ -5608,7 +5608,7 @@ async function editAsk(u, go){
         if(o && u !== 'guide') return no(editNo(u));
         if(!confirm(unitName(u) + 'をロックして書き換えますか？')) return;
         await unitClaim(u);
-        if(!mine(u)) return no(store.get('own', {})[u] ? editNo(u) : roomNote || unitName(u) + 'をロックできませんでした。電波の良い場所で、もう一度［✎ 編集する］を押してください。');
+        if(!mine(u)) return no(store.get('own', {})[u] ? editNo(u) : roomNote || unitName(u) + 'をロックできませんでした。通信環境の良い場所で、もう一度［✎ 編集する］を押してください。');
       }
     }
     if(!room || isHost()){
@@ -7215,7 +7215,7 @@ function ghPanelHtml(){
     + '<input id="ghPatIn" type="password" placeholder="' + (ghPat() ? 'トークンは入っています（替えるときだけ貼る）' : 'トークン（github_pat_…）') + '" autocomplete="off">'
     + '<div class="row"><button id="ghSave">覚える</button>' + (ghLinked() ? '<button id="ghForget">設定を消す</button>' : '') + '</div>'
     + (ghNote ? '<div class="note">' + escText(ghNote) + '</div>' : '')
-    + '<details style="margin-top:12px"><summary>部屋を作ると起きること</summary><p>一緒に作る部屋を作ると、部屋に人を招く招待リンクに、トークンが含まれます。招待リンクを持っている人は、作業用と公開用のリポジトリの中身を書き換えられます。招待リンクは、一緒に作る人にだけ渡してください。<br>部屋を作るとき、作業用リポジトリに CLAUDE.md と AGENTS.md がなければ、自動で作ります。2つとも、AI にリポジトリの中身を説明するファイルです。すでにあるファイルは、書き換えません。</p></details>'
+    + '<details style="margin-top:12px"><summary>部屋を作ると起きること</summary><p>一緒に作る部屋を作ると、部屋に人を招く招待リンクに、トークンが含まれます。招待リンクを持っている人は、作業用と公開用のリポジトリの中身を書き換えられます。招待リンクは、一緒に作る人にだけ渡してください。<br></p></details>'
     + '</div>';
 }
 // 部屋のデータの読み書き。「room:<部屋番号>/…」のパスを、リポジトリの rooms/<部屋番号>/ の下のファイルに直して読み書きする。自分の分はまとめて、ロックと設定はすぐに書く（#131）
@@ -7379,7 +7379,7 @@ const presentNow = (d, m) => d === DEV || callNow(m) || linkedNow(d) || (hereNow
 // 参加メンバーの一覧に出す、その人の様子。いない人も、いないと分かるように出す（前は何も出さず、いる人と同じに見えた）
 function presenceText(d, m){
   if(d === DEV) return 'あなた';
-  if(callNow(m)) return '呼ばれたら答えます（見張り中）';
+  if(callNow(m)) return '呼ばれたら答えます';
   if(linkedNow(d)) return 'いま、ゲームを開いています';
   if(hereNow(m) && !offRoom()) return 'この5分の間に、ゲームを開いていました';
   return 'いません' + (m && Number(m.at) > 0 ? '（最後に見えたのは' + agoText(Number(m.at)) + '）' : '') + '。呼びかけても、答えられません';
@@ -7884,7 +7884,7 @@ function roomPanelHtml(){
       + '<p>招待された人は、登録なしで、招待リンクから入れます。</p>'
       + '<p>部屋では、あなたが今開いている作品「' + escText(workName(work)) + '」を、メンバー全員で遊びます。ほかの作品で部屋を作るときは、先にタイトル画面の［作品一覧］で、その作品を開きます。</p>' + (ghLinked() ? '<h3 style="margin-top:14px">遊ぶ部屋</h3>' : '') + '<p>相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。</p><p>あなたがゲームを閉じている間も、許可したメンバーの進行は共有されます。</p>'
       + '<button class="go" id="roomPlay">' + (ghLinked() ? '遊ぶ部屋を作る' : '部屋を作る') + '</button>'
-      + (pubRoomRepo() ? '<p>部屋の記録（進行・通信・本のロック）は、キー・ターミナルに登録した作業用リポジトリ（' + escText(pubRoomRepo().repo) + '）に保存されます。ホストがゲームを閉じている間も、そのリポジトリのトークンを持つメンバーは、進めた分と通信を記録できます。リポジトリに案内ファイル（CLAUDE.md・AGENTS.md）がなければ、部屋を作るときに作ります。</p>' : '')
+      + (pubRoomRepo() ? '<p>部屋の記録（進行・通信・本のロック）は、キー・ターミナルに登録した作業用リポジトリ（' + escText(pubRoomRepo().repo) + '）に保存されます。ホストがゲームを閉じている間も、そのリポジトリのトークンを持つメンバーは、進めた分と通信を記録できます。</p>' : '')
       + (TEST_BUILD && ghLinked() ? '<h3 style="margin-top:20px">一緒に作る部屋</h3><p>メンバー全員が、部屋の作品を書き換えて、作業用リポジトリに保存できます。招待リンクに、作業用リポジトリへ書き込めるトークンが入ります。進行とチャット履歴は、作業用リポジトリに保存されます。ホストがゲームを閉じている間も、メンバーの進行は共有されます。</p><button class="go" id="roomNew">一緒に作る部屋を作る</button>' : '') + '</div>'
     + '<div class="step"><div class="n">招待された人</div><h3>部屋に入る</h3>'
       + '<p>招待リンクを受け取ったときは、リンクを開くだけで入れます。</p>'
@@ -11231,7 +11231,7 @@ function mzBoardHtml(){
   const all = mzItems().filter(mzW), live = all.filter(mzLive), shut = all.filter(z => z.state !== 'open');
   const days = MZ_BD_DAYS.some(([d]) => d === +store.get('mz-board-days', 7)) ? +store.get('mz-board-days', 7) : 7, since = Date.now() - days * 864e5;
   const whoOf = z => z.labels.filter(l => l.startsWith(MZ_WHO)).map(l => l.slice(MZ_WHO.length)), ai = z => z.labels.includes(MZ_AI), wait = z => z.labels.includes(MZ_WAIT);
-  h += '<p class="scr-lead">表の数字を押すと、該当するメタゾンビの一覧が通信で開きます。</p>';
+  h += '<p class="scr-lead">表の数字を押すと、そのメタゾンビの一覧が通信で開きます。</p>';
   const sec = (i, body) => '<section class="bd-sec' + (roomMeet && meetCan() && roomMeet.step === i ? ' cur' : '') + '">' + body + '</section>'; // 会議中は、司会のいる項目に枠が付く
   h += meetBarHtml();
   // いまの数と、この期間の動き
@@ -11275,11 +11275,11 @@ function mzPanelHtml(){
     ['封印のスタンプ', 'あなたが封印したメタゾンビの数です。'],
     ['共有ゲーム', '未封印のメタゾンビがいる場面では、映像や文章に怪奇現象が起きます。'],
     ...(room && !isHost() ? [] : [['Issue', 'メタゾンビは1体ずつ、作業用リポジトリの Issue になります。Issue は、GitHub で、やることを1件ずつ書いておくものです。']])];
-  h += '<p class="scr-lead">メタゾンビを強い順に並べています。' + (mzWalk() ? '押すと該当するスレッドが開きます。' : '押すと該当する場面へ移動し、通信スレッドが開きます。') + '</p>' + mzWayHtml()
+  h += '<p class="scr-lead">メタゾンビを強い順に並べています。' + (mzWalk() ? '押すと、そのメタゾンビのスレッドが開きます。' : '押すと、そのメタゾンビの場面へ移動し、通信スレッドが開きます。') + '</p>' + mzWayHtml()
     + '<details class="scr-more mz-about"><summary>メタゾンビのこと</summary>' + mzAbout.map(([t, d]) => '<p><b>' + t + '</b>　' + d + '</p>').join('') + '</details>';
   if(mzNote) h += '<div class="note">' + esc(mzNote) + '</div>';
   if(mzSeeding) h += '<div class="note">メタゾンビを置いています… ' + mzSeeding.done + ' / ' + mzSeeding.total + '</div>';
-  if(!mzData || mzData.repo !== ghRepo()) return h + '<div class="scr-state">' + (mzErrCode ? esc(mzErrText(mzErrCode)) + ([401, 403, 404].includes(mzErrCode) ? '' : '電波のよい所で、メタゾンビ図鑑を開き直してください。') : '読んでいます…') + '</div>' + (mzErrCode === 403 || mzErrCode === 404 ? mzPermHtml() : '') + '</div>';
+  if(!mzData || mzData.repo !== ghRepo()) return h + '<div class="scr-state">' + (mzErrCode ? esc(mzErrText(mzErrCode)) + ([401, 403, 404].includes(mzErrCode) ? '' : '通信環境の良い場所で、メタゾンビ図鑑を開き直してください。') : '読んでいます…') + '</div>' + (mzErrCode === 403 || mzErrCode === 404 ? mzPermHtml() : '') + '</div>';
   if(mzErrCode && !mzSeeding) h += '<div class="note">' + esc(mzErrText(mzErrCode)) + '</div>' + (mzErrCode === 403 || mzErrCode === 404 ? mzPermHtml() : '');
   const all = mzItems().filter(z => z.book === c), open = all.filter(mzLive).sort((a, b) => mzLevel(b) - mzLevel(a) || a.at - b.at), rep = all.filter(z => !mzW(z) && z.state === 'open' && !mzLive(z)), shut = all.filter(z => z.state !== 'open').sort((a, b) => b.closedAt - a.closedAt);
   h += '<div class="scr-state' + (open.length ? ' on' : '') + '">' + esc(nm) + 'の本<b>封印していない：' + open.length + '体</b><b>封印した：' + shut.length + '体</b></div>';

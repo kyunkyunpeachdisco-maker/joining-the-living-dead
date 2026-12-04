@@ -170,7 +170,7 @@ const SCAN = () => {
       // --chat：通信に新しい書きこみが来たとき（と、止まっていた本が先へ進めるようになったとき）だけ起きる。ほかの人の本が進んだだけでは起きない
       const chatOf = v => { const open = v.list.some(x => x.label === '× 閉じる' || x.label === '‹ 一覧') && /^通信/.test(v.text); return { n:+((/^\((\d+)\)/.exec(v.title) || [])[1] || 0), at:v.list.some(x => /^通信 ?@/.test(x.label)), open, text:open ? v.text : '', stop:/先へは進めません/.test(v.text) }; };
       const c0 = q.chat || q.call ? chatOf(seen || await scan()) : null;
-      // 通信を待っている間は、部屋のメンバーの一覧に「呼ばれたら答えます（見張り中）」と出るよう、ゲームに印を付け直す（30分で切れる。#118）
+      // 通信を待っている間は、部屋のメンバーの一覧に「呼ばれたら答えます」と出るよう、ゲームに印を付け直す（30分で切れる。#118）
       const mark = () => (q.chat || q.call) && page.evaluate(() => window.jtldCallWatch && window.jtldCallWatch(1800)).catch(() => {});
       await mark(); let markAt = Date.now();
       // --call：呼ばれたとき（［通信］に @ の印が付いたとき）だけ起きる。もう付いていれば、すぐ返す（#114）
