@@ -13,6 +13,11 @@
 // 　　　　　　node participant-browser.js wait [秒] --call … 通信で「@自分の呼び名」か「@all」と呼ばれるまで待つ（呼ばれていない間は、AI を動かさないとき。turn-by-other-ai.js --on-call が使う）
 // 　　　　　　node participant-browser.js shot <ファイル>   … 画面の写真を保存する
 // 　　　　　　node participant-browser.js ask-token <番号> … パスワードの欄に、ユーザーがトークンを入れる。ユーザーが開くページのアドレスを返す（スマホでも開けるものと、このパソコンでだけ開けるもの）。AI には中身が見えない
+// 　　　　　　node participant-browser.js keys-want        … （受け取る側）トークンを写してもらう用意をする。返す文を、渡す側の keys-give に付ける
+// 　　　　　　node participant-browser.js keys-give <文>   … （渡す側）キー・ターミナルの登録を、受け取る側だけが開ける暗号にして返す。返す文を、受け取る側の keys-take に付ける
+// 　　　　　　node participant-browser.js keys-take <文>   … （受け取る側）暗号を開いて、キー・ターミナルに入れる。トークンの値は、どの頼みの返事にも出ない（#126）
+// 　　　　　　node participant-browser.js ai-get <id>/memo.md        … 部屋のリポジトリの rooms/<部屋>/ai/ にある、AI 参加者のメモ（memo.md）か設定（settings.json）を読む
+// 　　　　　　node participant-browser.js ai-put <id>/settings.json --text <文>   … 書く（ai-add は、終わりに足す）。ai-list は、メモのある参加者の id を並べる。ゲームはこの置き場を読まない（#126）
 // 　　　　　　node participant-browser.js log             … ブラウザの記録を出す（つながらないときの調べもの用）
 // 　　　　　　node participant-browser.js quit            … ブラウザを閉じて、道具を止める
 // ブラウザの記憶（端末の鍵・進行）は --profile に残る。次に道具を動かすと、同じメンバーとして、前に開いていたページへ戻る。
@@ -102,6 +107,7 @@ const SCAN = () => {
   const logs = [];
   const notes = []; // 確認の窓・ページのエラーなど、次の返事で AI に伝えること
   let secretAsk = null; // ask-token：人が入れるのを待っている欄（{ nonce, sel, label, title, until }）。1回使ったら消す
+  let keyAsk = null; // keys-want：トークンを写してもらうための、使い捨ての鍵（{ kp, until }）。1回使ったら消す
   const hook = pg => {
     pg.on('dialog', async d => {
       const a = answer; answer = null;
@@ -169,11 +175,13 @@ const SCAN = () => {
       await mark(); let markAt = Date.now();
       // --call：呼ばれたとき（［通信］に @ の印が付いたとき）だけ起きる。もう付いていれば、すぐ返す（#114）
       // --fresh を付けると、もう付いている印では起きず、新しく呼ばれたとき（印が新しく付いた・数が増えた）だけ起きる。遊んだあとに見張りへ戻るとき、同じ呼びかけで何度も起きないように
-      if(q.call && c0.at && !q.fresh) return '（呼ばれた）\n\n' + await show();
+      // つなぎ役の --call の返事では、お知らせ（トークンを入れた、など）を消さずに残す。お知らせは、参加者を動かす AI が次の頼みで受け取る（#126）
+      const showKeep = async () => { const keep = notes.splice(0); const o = await show(); notes.unshift(...keep); return o; };
+      if(q.call && c0.at && !q.fresh) return '（呼ばれた）\n\n' + await showKeep();
       while(Date.now() < until){
         await sleep(2000);
         if(cut){ how = '（ほかの頼みが来たので、待つのをやめた）'; break; }
-        if(notes.length){ how = '（画面が変わった）'; break; }
+        if(notes.length && !q.call){ how = '（画面が変わった）'; break; }
         const v = await scan();
         if(Date.now() - markAt > 60000){ await mark(); markAt = Date.now(); }
         if(q.call){ const c = chatOf(v); if(c.at && (!c0.at || c.n > c0.n)){ await settle(); how = '（呼ばれた）'; break; } c0.at = c.at; c0.n = Math.min(c0.n, c.n); continue; }
@@ -184,7 +192,7 @@ const SCAN = () => {
           c0.n = Math.min(c0.n, c.n); // 読んで減った分は、数え直す
         } else if(sigOf(v) !== base){ await settle(); how = '（画面が変わった）'; break; }
       }
-      return how + '\n\n' + await show();
+      return how + '\n\n' + await (q.call ? showKeep() : show());
     }
     if(q.cmd === 'ask-token'){
       const f = await find(+a[0]); if(f.err) return f.err + '\n\n' + await show();
@@ -199,6 +207,65 @@ const SCAN = () => {
         + '・このパソコンのブラウザでだけ開けるページ：\n' + 'http://127.0.0.1:' + PORT + '/s/' + nonce + '\n'
         + 'ユーザーが入れる中身は、' + a[0] + ' 番の欄（' + s.label + '）に入り、あなたには見えません。ユーザーに、中身をこの会話に書かないように伝えます。\n'
         + '中身が入ると wait が返るので、欄のボタンを押します。［トークンを登録する］などです。';
+    }
+    // ---- ほかの参加者のブラウザへ、トークン（キー・ターミナルの登録）を写す（#126）。値は、受け取る側の使い捨ての鍵で暗号にしてから、道具の外へ出す ----
+    const kt = () => page.evaluate(() => /^https?:/.test(location.protocol) ? { l:localStorage.getItem('key-terminal-ledger'), s:localStorage.getItem('key-terminal-secrets') } : null).catch(() => null);
+    if(q.cmd === 'keys-want'){
+      if(!await kt()) return '失敗：先に、部屋のページを開きます（open）。キー・ターミナルの登録は、ページのサイトごとにあります。';
+      keyAsk = { kp:crypto.generateKeyPairSync('x25519'), until:Date.now() + 15 * 60000 };
+      return 'ktkeys-pub.' + keyAsk.kp.publicKey.export({ type:'spki', format:'der' }).toString('base64url');
+    }
+    if(q.cmd === 'keys-give'){
+      const m = /^ktkeys-pub\.([A-Za-z0-9_-]{20,200})$/.exec(a[0] || '');
+      if(!m) return '失敗：受け取る側の keys-want が返した文（ktkeys-pub. で始まるもの）が要ります。';
+      const v = await kt();
+      if(!v) return '失敗：先に、部屋のページを開きます（open）。';
+      if(!v.l || !v.s || v.s === '{}') return '失敗：このブラウザのキー・ターミナルには、まだ何も登録されていません。先に ask-token でトークンを入れます。';
+      try {
+        const peer = crypto.createPublicKey({ key:Buffer.from(m[1], 'base64url'), format:'der', type:'spki' }), eph = crypto.generateKeyPairSync('x25519');
+        const key = Buffer.from(crypto.hkdfSync('sha256', crypto.diffieHellman({ privateKey:eph.privateKey, publicKey:peer }), Buffer.alloc(0), 'jtld-participant-keys v1', 32));
+        const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv), ct = Buffer.concat([c.update(JSON.stringify(v)), c.final(), c.getAuthTag()]);
+        return 'ktkeys.' + [eph.publicKey.export({ type:'spki', format:'der' }), iv, ct].map(x => x.toString('base64url')).join('.');
+      } catch(e){ return '失敗：受け取る側の文を読めませんでした。keys-want からやり直します。'; }
+    }
+    if(q.cmd === 'keys-take'){
+      const m = /^ktkeys\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(a[0] || '');
+      if(!m) return '失敗：渡す側の keys-give が返した文（ktkeys. で始まるもの）が要ります。';
+      if(!keyAsk || Date.now() > keyAsk.until) return '失敗：受け取る用意が切れています。keys-want からやり直します。';
+      let v;
+      try {
+        const eph = crypto.createPublicKey({ key:Buffer.from(m[1], 'base64url'), format:'der', type:'spki' });
+        const key = Buffer.from(crypto.hkdfSync('sha256', crypto.diffieHellman({ privateKey:keyAsk.kp.privateKey, publicKey:eph }), Buffer.alloc(0), 'jtld-participant-keys v1', 32));
+        const ct = Buffer.from(m[3], 'base64url'), d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(m[2], 'base64url'));
+        d.setAuthTag(ct.subarray(ct.length - 16)); v = JSON.parse(Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]).toString('utf8'));
+      } catch(e){ return '失敗：暗号を開けませんでした。keys-want からやり直します。'; }
+      keyAsk = null;
+      // 今ある登録は残し、無いものだけ足す
+      const n = await page.evaluate(([l, s]) => {
+        const read = k => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch(e){ return {}; } };
+        const L = JSON.parse(l), S = JSON.parse(s), cl = read('key-terminal-ledger'), cs = read('key-terminal-secrets'), out = { ...L, ...cl }, idOf = x => x && (x.id || (x.app + '|' + x.repo));
+        let added = 0;
+        for(const k of ['repos', 'tokens', 'keys']){ const have = Array.isArray(cl[k]) ? cl[k] : [], ids = new Set(have.map(idOf)), more = (Array.isArray(L[k]) ? L[k] : []).filter(x => !ids.has(idOf(x))); if(k !== 'repos') added += more.length; out[k] = [...have, ...more]; }
+        localStorage.setItem('key-terminal-ledger', JSON.stringify(out)); localStorage.setItem('key-terminal-secrets', JSON.stringify({ ...S, ...cs }));
+        return added;
+      }, [v.l, v.s]).catch(() => -1);
+      v = null;
+      return n < 0 ? '失敗：このブラウザに入れられませんでした。部屋のページを開いてから、keys-want からやり直します。' : 'キー・ターミナルに入れました（トークンとキー ' + n + ' 件。値は出しません）。ページを開き直すと、ゲームが使います。';
+    }
+    // ---- AI 参加者のメモと設定（部屋のリポジトリの rooms/<部屋>/ai/<参加者の id>/。ゲームは読まない。#126） ----
+    if(q.cmd === 'ai-get' || q.cmd === 'ai-put' || q.cmd === 'ai-add' || q.cmd === 'ai-list'){
+      const p = a[0] || '';
+      if(q.cmd !== 'ai-list' && !/^[a-z0-9][a-z0-9_-]{0,39}\/(memo\.md|settings\.json)$/.test(p)) return '失敗：置き場は <参加者の id>/memo.md か <参加者の id>/settings.json です（id は、英小文字・数字・-・_ で40文字まで）。';
+      const r = await page.evaluate(async ([cmd, p, text]) => {
+        if(typeof room === 'undefined' || !room || typeof ghWrite !== 'function') return { err:'失敗：部屋に入っていません。' };
+        if(!ghReady()) return { err:'失敗：この部屋は、リポジトリにつながっていません（トークンが入っていないか、部屋の番号で入っています）。' };
+        const base = repoBase() + 'ai/';
+        if(cmd === 'ai-list'){ const g = await ghApi(base.slice(0, -1)); if(g.status === 404) return { out:'' }; if(!g.ok) return { err:'失敗：読めませんでした（' + g.status + '）。' }; return { out:(await g.json()).filter(x => x.type === 'dir').map(x => x.name).join('\n') }; }
+        if(cmd === 'ai-get'){ const g = await ghApi(base + p, { raw:true }); if(g.status === 404) return { out:'' }; if(!g.ok) return { err:'失敗：読めませんでした（' + g.status + '）。' }; return { out:await g.text() }; }
+        const w = await ghWrite(base + p, meta => { let cur = ''; if(cmd === 'ai-add' && meta) try { cur = decodeURIComponent(escape(atob(String(meta.content || '').replace(/\s/g, '')))); } catch(e){ return null; } return { message:'部屋 ' + room + '：AI 参加者の ' + p, content:b64(cur + text) }; });
+        return w.status === 200 ? { out:'書いた：' + p } : { err:'失敗：書けませんでした（' + w.status + '）。' };
+      }, [q.cmd, p, q.text == null ? '' : String(q.text)]).catch(e => ({ err:'失敗：' + String(e.message).split('\n')[0] }));
+      return r.err || r.out;
     }
     if(q.cmd === 'log') return logs.join('\n') || '（記録なし）';
     if(q.cmd === 'shot'){ const f = path.resolve(a[0] || 'screen.png'); await page.screenshot({ path:f }); return '保存した：' + f; }
@@ -259,7 +326,8 @@ const SCAN = () => {
     const sm = /^\/s\/([a-f0-9]{32})$/.exec(String(q.url).split('?')[0]); if(sm) return secretPage(q, r, sm[1]);
     let t = ''; q.setEncoding('utf8'); q.on('data', d => t += d);
     r.on('close', () => { if(!r.writableEnded) cut = true; }); // 頼んだ側が、返事を待たずに切った
-    q.on('end', () => { cut = true; busy = busy.then(async () => { let out; try { out = await run(JSON.parse(t || '{}')); } catch(e){ out = '失敗：' + String(e && e.message || e).split('\n')[0]; } r.writeHead(200, { 'Content-Type':'text/plain; charset=utf-8' }); r.end(out); }); });
+    // つなぎ役の「呼ばれるのを待つ」（wait --call）は、ほかの頼みを切らない。切ると、参加者を動かす AI の wait が、すぐ返ってしまう（#126）
+    q.on('end', () => { let jq = {}; try { jq = JSON.parse(t || '{}'); } catch(e){} if(!(jq && jq.cmd === 'wait' && jq.call)) cut = true; busy =busy.then(async () => { let out; try { out = await run(JSON.parse(t || '{}')); } catch(e){ out = '失敗：' + String(e && e.message || e).split('\n')[0]; } r.writeHead(200, { 'Content-Type':'text/plain; charset=utf-8' }); r.end(out); }); });
   }).listen(PORT, '127.0.0.1', async () => {
     console.log('参加者の道具を動かした（ポート ' + PORT + '、記憶：' + PROFILE + '）');
     if(fs.existsSync(LAST)){ const u = fs.readFileSync(LAST, 'utf8').trim(); if(u){ try { await page.goto(u, { waitUntil:'load', timeout:90000 }); console.log('前のページへ戻った：' + u); } catch(e){ console.log('前のページを開けなかった：' + u); } } }

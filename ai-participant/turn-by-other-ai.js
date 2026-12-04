@@ -5,6 +5,7 @@
 // 　gemini は Antigravity の agy、codex は Codex CLI、claude は Claude Code（claude -p）を呼ぶ。どれも、その AI の契約の枠の中で動く。
 // 　claude は、何も付けなければ、Opus の中（--model opus --effort medium）で動かす（2026-11-28、ユーザーの決定「haikuは安すぎ」「Opus5.5中がいい」）。
 // 　--on-call：ふだんは AI を動かさず、通信で「@呼び名」か「@all」と呼ばれたら動き出し、最後の書きこみから --idle 分（既定10分）たったら止まって、呼ばれるのを待つ
+// 　--id <参加者の id>：起きたら、前の担当が部屋のリポジトリ（rooms/<部屋>/ai/<id>/memo.md）に残したメモを読んでから遊び、止まる前に、次の担当へのメモを足す。設定（呼び名・AI・モデル・effort・やること）も settings.json に残す（#126）
 // 先に、node participant-browser.js serve --port <同じ番号> を裏で動かしておく。
 const http = require('http'), fs = require('fs'), { spawnSync } = require('child_process');
 const argv = process.argv.slice(2);
@@ -12,6 +13,8 @@ const opt = (k, d) => { const i = argv.indexOf('--' + k); return i < 0 ? d : arg
 const PORT = +opt('port', 8791), TURNS = +opt('turns', 40), AI = opt('ai', 'gemini'), NAME = opt('name', AI === 'codex' ? 'Codex' : AI === 'claude' ? 'Claude' : 'Gemini'), MODEL = opt('model', AI === 'claude' ? 'opus' : ''), EFFORT = opt('effort', AI === 'claude' ? 'medium' : '');
 const GOAL = opt('goal', '') ? fs.readFileSync(opt('goal'), 'utf8') : '';
 const LOG = opt('log', '');
+const ID = opt('id', '');
+if(ID && !/^[a-z0-9][a-z0-9_-]{0,39}$/.test(ID)){ console.log('--id は、英小文字・数字・-・_ で40文字まで'); process.exit(1); }
 const say = t => { console.log(t); if(LOG) fs.appendFileSync(LOG, t + '\n'); };
 
 // AI ごとの呼び方（文を渡して、答えの文を受けとる。AI には道具を使わせない）
@@ -46,10 +49,42 @@ const RULES = `あなたは「${NAME}」という呼び名で、ゲームブッ�
 // 「@呼び名」か「@all」で呼ばれたら、AI を起こして遊ばせる。ほかの人の最後の書きこみから --idle 分たったら、AI を止めて、見張りに戻る（自分の書きこみでは延ばさない。誰も返事をしないのに、ひとりで続けないように）
 const ON_CALL = argv.includes('--on-call'), IDLE = (+opt('idle', 10) || 10) * 60000;
 const memos = [], done = [];
+let prevMemo = '', saved = false;
+const MEMO_MAX = 12000; // メモの長さに上限は付けない。AI に見せるのは、新しいほうからこの字数まで
+const memoPath = () => ID + '/memo.md';
+const failed = r => r.startsWith('失敗：') || r.startsWith('（参加者の道具につながらない');
+// 起きたとき：前の担当のメモを読む。初めて起きたときは、設定も残す（新しいセッションで、同じ参加者を立て直せるように）
+async function wakeUp(){
+  if(!ID) return;
+  const r = await toTool({ cmd:'ai-get', args:[memoPath()] });
+  if(failed(r)) say('メモを読めなかった：' + r.split('\n')[0]); else prevMemo = r.trim();
+  if(saved) return;
+  const w = await toTool({ cmd:'ai-put', args:[ID + '/settings.json'], text:JSON.stringify({ name:NAME, ai:AI, model:MODEL, effort:EFFORT, goal:GOAL, updated:new Date().toISOString() }, null, 2) + '\n' });
+  saved = !failed(w); if(!saved) say('設定を残せなかった：' + w.split('\n')[0]);
+}
+// 止まる前：次の担当は、このプレイヤーのしたことを覚えていない。残るのは、ここで書くメモだけ
+async function handOver(why){
+  if(!ID || (!memos.length && !done.length)) return;
+  const screen = await toTool({ cmd:'look' });
+  const prompt = `あなたは「${NAME}」という呼び名で、ゲームブック「Joining the Living Dead」の部屋に、1人のプレイヤーとして入っていました。ここで、いったん止まります。次にこのプレイヤーを受け持つ AI は、あなたのしたことを覚えていません。残るのは、あなたがいま書くメモだけです。\n`
+    + '次の担当が読んで続けられるように、次のことを書いてください：いまどこにいて、何をしていたか／分かったことと、そこから考えたこと／ほかのプレイヤーと話したこと・約束したこと／次に確かめたいこと・やりたいこと。\n'
+    + '書くのは、画面に出ていたことと、そこから考えたことだけにしてください。ACTION: の行は要りません。'
+    + '\n\n＝＝ 前の担当が残したメモ ＝＝\n' + (prevMemo ? prevMemo.slice(-MEMO_MAX) : '（なし）')
+    + '\n\n＝＝ 今回の覚え書き ＝＝\n' + (memos.join('\n') || '（なし）')
+    + '\n\n＝＝ 今回したこと ＝＝\n' + (done.join('\n') || '（なし）')
+    + '\n\n＝＝ いまの画面 ＝＝\n' + screen.slice(0, 6000);
+  const r = ASK[AI](prompt);
+  let text = String(r.stdout || '').split(/\r?\n/).filter(x => !/^\s*ACTION:/.test(x)).join('\n').trim();
+  if(!text) text = memos.slice(-8).join('\n'); // AI が答えなかったときは、今回の覚え書きを残す
+  const w = await toTool({ cmd:'ai-add', args:[memoPath()], text:'\n## ' + new Date().toISOString() + '（' + NAME + '。' + why + '）\n\n' + text + '\n' });
+  say(failed(w) ? 'メモを残せなかった：' + w.split('\n')[0] : '次の担当へのメモを残した（' + text.length + '字）');
+  memos.length = 0; done.length = 0;
+}
 let lastTalk = Date.now(), lastUnread = 0;
 // 1回分の遊び：やめた・回数の上限・呼びかけが途切れた・道具につながらない、のどれかで返る
 async function play(){
   lastTalk = Date.now();
+  await wakeUp();
   for(let turn = 1; !TURNS || turn <= TURNS; turn++){ // --turns 0：やめるまで続ける
     if(ON_CALL && Date.now() - lastTalk > IDLE){ say('呼びかけが ' + IDLE / 60000 + ' 分途切れたので、止まる'); return 'idle'; }
     const screen = await toTool({ cmd:'look' });
@@ -59,6 +94,7 @@ async function play(){
     if(+unread > lastUnread) lastTalk = Date.now(); lastUnread = +unread || 0; // 未読が増えた：ほかの人が書いた
     const prompt = RULES + (GOAL ? '\n\n＝＝ やること ＝＝\n' + GOAL : '')
       + (unread ? '\n\n【通信に、まだ読んでいない書きこみが ' + unread + ' 件あります。本を進める前に、［通信］を開いて読み、話しかけられていたら返事をしてください】' : '')
+      + (prevMemo ? '\n\n＝＝ 前の担当が残したメモ（このプレイヤーを前に受け持った AI が書いたもの。新しいものが下） ＝＝\n' + (prevMemo.length > MEMO_MAX ? '…（前のほうは省いた）\n' + prevMemo.slice(-MEMO_MAX) : prevMemo) : '')
       + '\n\n＝＝ これまでの覚え書き ＝＝\n' + (memos.slice(-8).join('\n') || '（なし）')
       + '\n\n＝＝ これまでにしたこと（新しい順） ＝＝\n' + (done.slice(-8).reverse().join('\n') || '（なし）')
       + '\n\n＝＝ いまの画面 ＝＝\n' + screen.slice(0, 6000);
@@ -88,13 +124,15 @@ async function play(){
   return 'turns';
 }
 (async () => {
-  if(!ON_CALL){ await play(); return; }
+  if(!ON_CALL){ const why = await play(); if(why !== 'tool') await handOver(why === 'done' ? 'やめた' : '回数の上限'); return; }
   let woke = false; // 一度遊んだあとは、新しく呼ばれたときだけ起きる
   for(;;){
     say('呼ばれるのを待つ（AI は動かしていない）');
     let res; const fresh = woke; woke = true;
     do { res = await toTool({ cmd:'wait', call:true, fresh, args:['600'] }); if(res.startsWith('（参加者の道具につながらない')){ say(res); return; } } while(!res.startsWith('（呼ばれた）'));
     say('呼ばれたので、動き出す');
-    if(await play() === 'tool') return;
+    const why = await play();
+    if(why === 'tool') return;
+    await handOver(why === 'idle' ? '呼びかけが途切れた' : why === 'done' ? 'やめた' : '回数の上限');
   }
 })();
