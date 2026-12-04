@@ -615,7 +615,7 @@ const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length 
 const openIds = () => CHAR_IDS.filter(bookOpen);
 const APP_VERSION = '__APP_VERSION__';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
-const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-12-03 23:31 de656fe';
+const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-12-04 00:27 17fc29c';
 const EMBED = /*EMBED*/null/*EMBED*/;
 const GAME_REPO = 'kyunkyunpeachdisco-maker/joining-the-living-dead', FEEDBACK_KINDS = ['文章', '選択肢', '不具合', '追加の案', 'その他'];
 const BOOKS = {};
@@ -686,9 +686,9 @@ let slot = room ? LS.get('room-' + room + '-slot', '') : '';
 if(!/^[a-z0-9]{2,16}$/.test(slot)) slot = '';
 const slotKey = (id, key) => 'room-' + room + '-' + (id ? 's-' + id + '-' : '') + key;
 if(room) work = LS.get(slotKey(slot, 'work'), '');
-const ROOM_KEYS = new Set(['repo-hint', 'host-of', 'room-allowed', 'welcomed', 'by-code', 'peer-keys', 'room-repo', 'fb-icon', 'box', 'box-cfg', 'box-try', 'box-key', 'box-enc-done', 'taken', 'peer-pubs', 'peer-bh', 'host-pub', 'host-key']); // 部屋で1つのもの
+const ROOM_KEYS = new Set(['repo-hint', 'host-of', 'room-allowed', 'welcomed', 'by-code', 'peer-keys', 'room-repo', 'my-icon', 'box', 'box-cfg', 'box-try', 'box-key', 'box-enc-done', 'taken', 'peer-pubs', 'peer-bh', 'host-pub', 'host-key']); // 部屋で1つのもの
 const WORK_KEYS = new Set(['pack', 'pack-cache', 'pack-key', 'pack-latest', 'pub-repo', 'gh-repo', 'gh-pat', 'gh-own', 'asset-work']);
-const GLOBAL_KEYS = new Set(['sound', 'room-local', 'room', 'room-kind', 'dev', 'dev-key', 'dev-sk', 'fb-token', 'fb-name', 'video', 'send-at', 'cleared', 'cm-filter', 'mz-way', 'mz-board-days']);
+const GLOBAL_KEYS = new Set(['sound', 'room-local', 'room', 'room-kind', 'dev', 'dev-key', 'dev-sk', 'my-name', 'video', 'send-at', 'cleared', 'cm-filter', 'mz-way', 'mz-board-days']);
 const keyOf = key => BASE + (GLOBAL_KEYS.has(key) ? key : room && !WORK_KEYS.has(key) ? (ROOM_KEYS.has(key) ? 'room-' + room + '-' + key : slotKey(slot, key)) : workKey(work, key));
 // キー・ターミナル（同じ github.io の登録簿。keygate.js で読む）：前からある自分の作品（work が ''）の作業用リポジトリとトークンは、ターミナルの値を優先する
 // リポジトリとトークンは組で決める（ターミナルに両方あれば両方ターミナル、無ければ両方この端末に前から保存してある値）。読むたびに見るので、ターミナルで入れ直すと、そのまま新しい値になる
@@ -716,6 +716,8 @@ function trialOn(){ return !!trial && trial.c === current; }
 let trialKeep = {}; // ほかの本を見に行っているあいだ、手を打った試しを本ごとに置いておく
 function trialEnd(){ trial = null; trialKeep = {}; }
 function realIO(fn){ if(!trial) return fn(); trial.off++; try { return fn(); } finally { if(trial) trial.off--; } }
+// 名前を変えた保存キー：新しい名前 → 前の名前（部屋の通信を Firebase で作っていたころの名前）。前の名前の値は、消さずに残す（#131）
+const KEY_BEFORE = { 'my-name':'fb-name', 'my-icon':'fb-icon' };
 const store = {
   get(key, fallback){
     if(trialKey(key) && key in trial.mem){ const v = JSON.parse(trial.mem[key]); return v === null ? fallback : v; }
@@ -724,6 +726,7 @@ const store = {
     if(k in memory) return JSON.parse(memory[k]);
     try { const v = localStorage.getItem(k); if(v){ memory[k] = v; return JSON.parse(v); } }
     catch(e){}
+    if(KEY_BEFORE[key]){ try { const v = localStorage.getItem(k.slice(0, -key.length) + KEY_BEFORE[key]); if(v){ memory[k] = v; localStorage.setItem(k, v); return JSON.parse(v); } } catch(e){} } // 前の名前で保存してある値を、新しい名前へ写す（#131）
     return fallback;
   },
   set(key, value){
@@ -4227,7 +4230,7 @@ function sendStat(s){
   s.statSent = 1;
   const body = { build:BUILD, char:s.char, end:String(s.status), clock:s.clock, hp:s.hp, infected:!!s.infected, turned:s.book === 'monster', bites:s.bites || [], inRoom:!!room,
     path:(s.history || []).slice(-400).map(h => [h.para, String(h.chosen || '').slice(0, 30)]) };
-  roomFetch(ROOM_DB + '_stats/' + DEV + '-' + Date.now().toString(36) + '.json', { method:'PUT', body:JSON.stringify(body) }).catch(() => {});
+  roomData(ROOM_HEAD + '_stats/' + DEV + '-' + Date.now().toString(36), { method:'PUT', body:JSON.stringify(body) }).catch(() => {});
 }
 
 function tryJump(n){
@@ -8143,7 +8146,7 @@ function releaseLock(){ trialEnd(); const w = loadWorld(); if(room || w.lock !==
 //   m/<端末>.json … その端末の分をまとめたもの（進み具合・書いた話・返信・答え・絵文字・既読）。書くのは、その端末だけ
 //   img/<id>.jpg … 話に付けた画像　　claude.json … Claude の返事
 // 書く回数を抑えるため、自分の分は、手が止まってからまとめて書く
-const ROOM_DB = 'room://';
+const ROOM_HEAD = 'room:'; // 部屋のデータのパスの頭（roomData が、リポジトリのファイルに直す）
 const DEV = (() => { let d = store.get('dev', ''); if(!d){ d = Math.random().toString(36).slice(2, 10); store.set('dev', d); } return d; })();
 const isHost = () => !!room && store.get('host-of', '') === room;
 const segOk = k => /^[A-Za-z0-9_-]{1,80}$/.test(k) && !['__proto__', 'constructor', 'prototype'].includes(k);
@@ -8356,7 +8359,7 @@ const lockMe = () => room || 'solo-' + DEV;
 let lockAt = 0;
 async function workLock(force){
   if(room && roomLocal()) return { ok:true };
-  const repo = ghRepo(), pat = ghPat(), me = lockMe(), next = () => ({ v:1, who:me, dev:DEV, name:store.get('fb-name', '').slice(0, 30), at:Date.now() });
+  const repo = ghRepo(), pat = ghPat(), me = lockMe(), next = () => ({ v:1, who:me, dev:DEV, name:store.get('my-name', '').slice(0, 30), at:Date.now() });
   const busy = q => !!q && typeof q === 'object' && q.who !== me && q.dev !== DEV && Date.now() - (Number(q.at) || 0) < WORK_STALE;
   const fresh = !force && Date.now() - lockAt < 5 * 60000; // 5分以内は、書き直さない
   let cur = null;
@@ -8450,13 +8453,13 @@ function editNo(u){
 async function unitClaim(u){
   if(CHARS[u]) return roomClaim(u);
   try {
-    const p = roomPath('own/' + u), g = await roomFetch(p, { headers:{ 'X-Firebase-ETag':'true' } }); let etag = g.headers.get('ETag'); const cur = await g.json();
-    if(cur && cur.dev !== DEV){ if(Date.now() - (Number(cur.at) || 0) < STALE) return; await roomFetch(p, { method:'DELETE' }); etag = (await roomFetch(p, { headers:{ 'X-Firebase-ETag':'true' } })).headers.get('ETag'); }
-    await roomFetch(p, { method:'PUT', headers:{ 'if-match':etag }, body:JSON.stringify({ dev:DEV, name:store.get('fb-name', '').slice(0, 30), at:Date.now() }) });
+    const p = roomPath('own/' + u), g = await roomData(p); let etag = g.sha; const cur = await g.json();
+    if(cur && cur.dev !== DEV){ if(Date.now() - (Number(cur.at) || 0) < STALE) return; await roomData(p, { method:'DELETE' }); etag = (await roomData(p)).sha; }
+    await roomData(p, { method:'PUT', ifSha:etag, body:JSON.stringify({ dev:DEV, name:store.get('my-name', '').slice(0, 30), at:Date.now() }) });
   } catch(e){}
   roomSig = ''; await roomPull(true);
 }
-async function unitFree(u){ if(!room || !mine(u)) return; try { await roomFetch(roomPath('own/' + u), { method:'DELETE' }); } catch(e){} roomSig = ''; roomPull(true); }
+async function unitFree(u){ if(!room || !mine(u)) return; try { await roomData(roomPath('own/' + u), { method:'DELETE' }); } catch(e){} roomSig = ''; roomPull(true); }
 // 書き換えを始める：要るロックを取ってから、go を呼ぶ
 let editAsking = false;
 async function editAsk(u, go){
@@ -9381,7 +9384,7 @@ async function myFlush(keepalive){
   myBusy = true; myDue = 0;
   const path = repoBase() + 'm/' + DEV + '.json';
   try {
-    myFile.name = store.get('fb-name', '').slice(0, 30); myFile.icon = store.get('fb-icon', ''); myFile.at = Date.now(); myFile.call = callUntil > Date.now() ? callUntil : 0; if(sigPub) myFile.pk = sigPub;
+    myFile.name = store.get('my-name', '').slice(0, 30); myFile.icon = store.get('my-icon', ''); myFile.at = Date.now(); myFile.call = callUntil > Date.now() ? callUntil : 0; if(sigPub) myFile.pk = sigPub;
     const text = JSON.stringify(myFile);
     const r = await ghWrite(path, () => ({ message:'部屋 ' + room + '：' + (myFile.name || DEV) + ' の分', content:b64(text) }), { keepalive });
     if(r.status !== 200) throw r.status;
@@ -9438,7 +9441,7 @@ function repoDoc(){
     if(m[1] === 'own') doc.own[m[2]] = f.data; else mem[m[2]] = f.data;
   }
   for(const [dev, f] of Object.entries(liveFiles)) if(dev !== DEV && (!mem[dev] || (f.rev || 0) >= (mem[dev].rev || 0))) mem[dev] = f;
-  mem[DEV] = Object.assign({}, mem[DEV], myFile, { name:store.get('fb-name', '').slice(0, 30), icon:store.get('fb-icon', ''), at:myBeat || (mem[DEV] && mem[DEV].at) || Date.now() });
+  mem[DEV] = Object.assign({}, mem[DEV], myFile, { name:store.get('my-name', '').slice(0, 30), icon:store.get('my-icon', ''), at:myBeat || (mem[DEV] && mem[DEV].at) || Date.now() });
   const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   // 部屋から外した人：部屋の人には数えない。進み具合・ロック・答え・絵文字・既読は読まない。書いたものは、外す前の分だけ残す（Mattermost でチャンネルから外したときと同じ）
   for(const [dev, b] of Object.entries(roomBan())) if(segOk(dev)) doc.ban[dev] = { name:String((b && b.name) || '').slice(0, 30), at:Number(b && b.at) || 1 };
@@ -9873,7 +9876,7 @@ let peer = null, hostConn = null, peerOn = false, peerLib = null, peerRetryT = 0
 const joinPending = new Map(), joinDenied = new Set(); let joinState = '', oldSeen = '';
 const hostConns = new Map(), liveFiles = {}; // hostConns：つないできた相手 → その端末の名前　liveFiles：じかに受け取った、端末ごとの分
 const liveOn = () => peerOn && (isHost() ? hostConns.size > 0 : !!hostConn && !hostConn.lost);
-const liveMine = () => ({ ...myFile, name:store.get('fb-name', '').slice(0, 30), icon:store.get('fb-icon', ''), at:Date.now() });
+const liveMine = () => ({ ...myFile, name:store.get('my-name', '').slice(0, 30), icon:store.get('my-icon', ''), at:Date.now() });
 const liveAll = msg => { if(isHost()){ for(const c of hostConns.keys()) try { c.send(msg); } catch(e){} } else if(hostConn && peerOn) try { hostConn.send(msg); } catch(e){} };
 function liveSend(){ clearTimeout(liveT); liveT = setTimeout(() => { if(liveOn() && !sendAfter()) liveAll({ t:'file', dev:DEV, data:liveMine(), slot }); }, 300); }
 // ロックや部屋の設定が変わったことを知らせる（受け取った人は、リポジトリを読み直す）
@@ -9940,7 +9943,7 @@ function memberConnect(){
   const c = peer.connect('jtld-room-' + room, { reliable:true });
   // ホストがいるかを、10秒ごとに確かめる。ページを閉じても、切れた知らせが届かないことがあるため。3回続けて返事がなければ、切れたことにする（返事をしない前の版のホストには、使わない）
   let hbMiss = 0, hbOk = false, hbT = 0;
-  c.on('open', () => { dialAt = 0; hostConn = c; c.jcn = sigNonce(); Promise.all([sigKeys(), boxHash(DEV_KEY), pkSend()]).then(([k, bh]) => { if(hostConn === c) c.send({ t:'hello', dev:DEV, pub:k.pub, bh, cn:c.jcn, l:roomLocal() ? 1 : 0, sv:2, name:store.get('fb-name', '').slice(0, 30), ...(roomPass() ? { pass:roomPass() } : {}) }); }).catch(() => { try { c.close(); } catch(e){} }); }); // 合言葉は送らない
+  c.on('open', () => { dialAt = 0; hostConn = c; c.jcn = sigNonce(); Promise.all([sigKeys(), boxHash(DEV_KEY), pkSend()]).then(([k, bh]) => { if(hostConn === c) c.send({ t:'hello', dev:DEV, pub:k.pub, bh, cn:c.jcn, l:roomLocal() ? 1 : 0, sv:2, name:store.get('my-name', '').slice(0, 30), ...(roomPass() ? { pass:roomPass() } : {}) }); }).catch(() => { try { c.close(); } catch(e){} }); }); // 合言葉は送らない
   c.on('data', msg => {
     if(!msg || typeof msg !== 'object') return;
     hbMiss = 0;
@@ -10082,11 +10085,11 @@ function ghPanelHtml(){
     + '<details style="margin-top:12px"><summary>部屋を作ると起きること</summary><p>一緒に作る部屋を作ると、部屋に人を招く招待リンクに、トークンが含まれます。招待リンクを持っている人は、作業用と公開用のリポジトリの中身を書き換えられます。招待リンクは、一緒に作る人にだけ渡してください。<br>部屋を作るとき、作業用リポジトリに CLAUDE.md と AGENTS.md がなければ、自動で作ります。2つとも、AI にリポジトリの中身を説明するファイルです。すでにあるファイルは、書き換えません。</p></details>'
     + '</div>';
 }
-// 部屋への読み書き。前と同じ頼み方のまま、自分の分はまとめて、ロックと設定はすぐに、リポジトリへ書く
-async function roomFetch(url, opts = {}){
-  const segs = String(url).slice(ROOM_DB.length).replace(/\.json$/, '').split('/'), m = opts.method || 'GET', body = opts.body != null ? JSON.parse(opts.body) : null;
-  const ifMatch = opts.headers && opts.headers['if-match'] != null ? opts.headers['if-match'] : null;
-  const res = (status, json, etag) => ({ ok:status >= 200 && status < 300, status, json:async () => (json == null ? null : json), headers:{ get:() => etag || null } });
+// 部屋のデータの読み書き。「room:<部屋番号>/…」のパスを、リポジトリの rooms/<部屋番号>/ の下のファイルに直して読み書きする。自分の分はまとめて、ロックと設定はすぐに書く（#131）
+async function roomData(url, opts = {}){
+  const segs = String(url).slice(ROOM_HEAD.length).split('/'), m = opts.method || 'GET', body = opts.body != null ? JSON.parse(opts.body) : null;
+  const ifSha = opts.ifSha != null ? opts.ifSha : null; // 読んだときの sha。ちがえば、ほかの人が先に書いたので、書かない（412）
+  const res = (status, json, sha) => ({ ok:status >= 200 && status < 300, status, json:async () => (json == null ? null : json), sha:sha || null });
   if(!ghReady()) throw new Error('no-repo');
   if(!segs.every(segOk)) return res(400);
   const [head, a, k, sub, x, y] = segs, base = repoBase();
@@ -10119,9 +10122,9 @@ async function roomFetch(url, opts = {}){
     const path = base + 'own/' + k + '.json', g = await ghApi(path);
     if(!g.ok && g.status !== 404) return res(g.status);
     const meta = g.ok ? await g.json() : null, cur = meta ? ghDecode(meta) : null;
-    if(m === 'GET') return res(200, cur, meta ? meta.sha : 'null_etag');
+    if(m === 'GET') return res(200, cur, meta ? meta.sha : 'no-file');
     if(m === 'DELETE'){ if(!meta) return res(200); if(myDirty) await myFlush(); const r = await ghDelete(path, '部屋 ' + room + '：' + k + ' のロックを外す'); delete repoSeen.dirs.own; if(r.status === 200) liveChanged(); return res(r.status); }
-    if(ifMatch != null && ifMatch !== (meta ? meta.sha : 'null_etag')) return res(412);
+    if(ifSha != null && ifSha !== (meta ? meta.sha : 'no-file')) return res(412);
     // ファイルがないか、自分のものなら書く。ほかの人のものになっていたら、やめる
     const r = await ghWrite(path, now => { const o = now ? ghDecode(now) : null; return o && o.dev && o.dev !== body.dev ? null : { message:'部屋 ' + room + '：' + k + ' をロック', content:b64(JSON.stringify(body)) }; });
     delete repoSeen.dirs.own; if(r.status === 200) liveChanged();
@@ -10150,7 +10153,7 @@ const PUSH_LATE = 'リポジトリに届いていません。進行は、残っ�
 const mine = c => { const o = store.get('own', {})[c]; return !!o && o.dev === DEV; };
 let roomOpen = true; // 部屋が開いているか（ホストが閉じると、本を進められず、書いたものも送れない）
 const itemKey = id => { let x = 5381; for(const c of String(id)) x = ((x << 5) + x + c.charCodeAt(0)) >>> 0; return DEV + '-' + x.toString(36); };
-const roomPath = path => ROOM_DB + room + '/' + path + '.json';
+const roomPath = path => ROOM_HEAD + room + '/' + path;
 // テスト用の部屋：書いたものを、部屋にためる。書いた時刻は残さず、「この時刻より後に見せてよい」という印だけを付ける
 // 通信の書きこみ（新しいスレッド・返信）か。届かなかったら、その書きこみの所に［もう一度送る］［消す］を出す
 const cmChat = x => !!x && (!!x.re || !!x.free);
@@ -10171,13 +10174,13 @@ async function roomSendItems(){
   if(did) render();
 }
 async function roomSendOne(it){
-  const by = store.get('fb-name', '') || '（名前なし）';
+  const by = store.get('my-name', '') || '（名前なし）';
   if(it.re){ // 返信
     const k = it.re, id = it.rid, r = { by, text:String(it.text || '').slice(0, 4000), showAt:it.after || 0, o:it.after || Date.now(), img:!!it.img, ...(it.file ? { file:{ name:String(it.file.name || 'file').slice(0, 80), size:+it.file.size || 0 } } : {}) };
     if(!segOk(String(k)) || !segOk(String(id))) throw 0;
-    if(it.file && it.file.data){ const r0 = await roomFetch(ROOM_DB + room + '-file/' + k + '_' + id + '.json', { method:'PUT', body:JSON.stringify(it.file.data) }); if(!r0.ok) throw 0; }
-    if(it.img){ const r0 = await roomFetch(ROOM_DB + room + '-img/' + k + '_' + id + '.json', { method:'PUT', body:JSON.stringify(it.img) }); if(!r0.ok) throw 0; imgCache[k + '_' + id] = it.img; }
-    const res = await roomFetch(roomPath('items/' + k + '/re/' + id), { method:'PUT', body:JSON.stringify(r) });
+    if(it.file && it.file.data){ const r0 = await roomData(ROOM_HEAD + room + '-file/' + k + '_' + id, { method:'PUT', body:JSON.stringify(it.file.data) }); if(!r0.ok) throw 0; }
+    if(it.img){ const r0 = await roomData(ROOM_HEAD + room + '-img/' + k + '_' + id, { method:'PUT', body:JSON.stringify(it.img) }); if(!r0.ok) throw 0; imgCache[k + '_' + id] = it.img; }
+    const res = await roomData(roomPath('items/' + k + '/re/' + id), { method:'PUT', body:JSON.stringify(r) });
     if(!res.ok) throw 0;
     const top = roomItems[k]; if(top){ top.re = top.re && typeof top.re === 'object' ? top.re : {}; top.re[id] = clean(r); }
     roomSig = '';
@@ -10186,10 +10189,10 @@ async function roomSendOne(it){
     return;
   }
   const key = itemKey(it.id);
-  if(it.img){ const r0 = await roomFetch(ROOM_DB + room + '-img/' + key + '.json', { method:'PUT', body:JSON.stringify(it.img) }); if(!r0.ok) throw 0; }
-  if(it.file && it.file.data){ const r0 = await roomFetch(ROOM_DB + room + '-file/' + key + '.json', { method:'PUT', body:JSON.stringify(it.file.data) }); if(!r0.ok) throw 0; }
+  if(it.img){ const r0 = await roomData(ROOM_HEAD + room + '-img/' + key, { method:'PUT', body:JSON.stringify(it.img) }); if(!r0.ok) throw 0; }
+  if(it.file && it.file.data){ const r0 = await roomData(ROOM_HEAD + room + '-file/' + key, { method:'PUT', body:JSON.stringify(it.file.data) }); if(!r0.ok) throw 0; }
   const item = { label:it.label, title:it.title, body:it.body, showAt:it.after || 0, by, at:it.at || '', text:it.text || '', ask:!!it.ask, opts:it.opts || null, draft:it.draft || null, claude:!!it.claude, ...(/^mz_p?\d+$/.test(String(it.mzq || '')) ? { mzq:String(it.mzq) } : {}), ...(it.aiq && segOk(String(it.aiq)) ? { aiq:String(it.aiq) } : {}), img:!!it.img, file:it.file ? { name:String(it.file.name || 'file').slice(0, 80), size:+it.file.size || 0 } : null, pos:it.pos || null, free:!!it.free, o:it.after || Date.now() };
-  const res = await roomFetch(roomPath('items/' + key), { method:'PATCH', body:JSON.stringify(item) });
+  const res = await roomData(roomPath('items/' + key), { method:'PATCH', body:JSON.stringify(item) });
   if(!res.ok) throw 0;
   roomItems[key] = Object.assign(roomItems[key] || {}, clean(item)); roomSig = ''; if(item.aiq) cmAiWeave();
   const sent = store.get('sent', {}); sent[it.id] = key; store.set('sent', sent);
@@ -10197,7 +10200,7 @@ async function roomSendOne(it){
   if(it.after) fbNote = store.get('send-at', '') + ' を過ぎたら、届いたものとして扱われます。';
   else if(!cmChat(it)) fbNote = '届きました。';
 }
-const roomUrl = (code = room) => ROOM_DB + code + '.json';
+const roomUrl = (code = room) => ROOM_HEAD + code;
 // 部屋から読んだものは、ほかの人が書けるもの。形を確かめ、文字の中の < > は記号として働かない字に替える
 function clean(v, d = 0){
   if(typeof v === 'string') return v.slice(0, 6000).replace(/</g, '＜').replace(/>/g, '＞');
@@ -10342,8 +10345,8 @@ async function provMerge(){
   try {
     let bad = provCheck(p);
     if(!bad.length){
-      const path = roomPath('own/' + p.c), r = await roomFetch(path, { headers:{ 'X-Firebase-ETag':'true' } }), etag = r.headers.get('ETag'), cur = await r.json();
-      const put = cur ? { ok:false } : await roomFetch(path, { method:'PUT', headers:{ 'if-match':etag }, body:JSON.stringify({ dev:DEV, name:store.get('fb-name', '').slice(0, 30) }) });
+      const path = roomPath('own/' + p.c), r = await roomData(path), etag = r.sha, cur = await r.json();
+      const put = cur ? { ok:false } : await roomData(path, { method:'PUT', ifSha:etag, body:JSON.stringify({ dev:DEV, name:store.get('my-name', '').slice(0, 30) }) });
       roomSig = ''; await roomPull(true);
       const now = provOf(); // 待っているあいだに進めた手も入れる
       bad = put.ok && mine(p.c) && now ? provCheck(now) : [{ book:p.c, why:'ほかの人が、' + CHARS[p.c].name + 'の本をロックしています' }];
@@ -10410,7 +10413,7 @@ async function provAnswer(d, ok){
   try {
     for(const x of q.books){
       const was = mine(x);
-      if(!was){ await roomFetch(roomPath('own/' + x), { method:'DELETE' }); const g = await roomFetch(roomPath('own/' + x), { headers:{ 'X-Firebase-ETag':'true' } }); const r = await roomFetch(roomPath('own/' + x), { method:'PUT', headers:{ 'if-match':g.headers.get('ETag') }, body:JSON.stringify({ dev:DEV, name:store.get('fb-name', '').slice(0, 30) }) }); if(!r.ok) throw 0; }
+      if(!was){ await roomData(roomPath('own/' + x), { method:'DELETE' }); const g = await roomData(roomPath('own/' + x)); const r = await roomData(roomPath('own/' + x), { method:'PUT', ifSha:g.sha, body:JSON.stringify({ dev:DEV, name:store.get('my-name', '').slice(0, 30) }) }); if(!r.ok) throw 0; }
       roomSig = ''; await roomPull(true); if(!mine(x)) throw 0;
       const w = loadWorld(), once = {}, votes = { ...(w.votes || {}) }, bw = q.base.world, p = q.base.players[x];
       for(const [k, y] of Object.entries(w.once)) if(y !== x) once[k] = y;
@@ -10437,7 +10440,7 @@ async function roomPush(){
   clearTimeout(roomTimer); roomTimer = 0;
   if(!room || !CHAR_IDS.some(mine)) return;
   try {
-    const r = await roomFetch(roomUrl(), { method:'PATCH', body:JSON.stringify(roomPayload()) });
+    const r = await roomData(roomUrl(), { method:'PATCH', body:JSON.stringify(roomPayload()) });
     if(!r.ok) throw 0;
     if(roomNote === PUSH_LATE){ roomNote = ''; render(); }
   } catch(e){ roomNote = PUSH_LATE; render(); }
@@ -10447,7 +10450,7 @@ async function roomPull(force){
   if(!room || roomBusy) return;
   if(force) boxStale = true;
   try {
-    const data = await (await roomFetch(roomUrl())).json();
+    const data = await (await roomData(roomUrl())).json();
     slotCheck(); if(slotGoing) return;
     if(data === null){ roomNote = 'この部屋はすでに終了しています。［☰］→［部屋］から退出してください。'; roomOpen = false; render(); return; }
     if(data.v !== 2){ roomNote = 'この部屋は古い形式のため利用できません。［☰］→［部屋］から退出して新しく作成してください。'; roomOpen = false; render(); return; }
@@ -10455,9 +10458,9 @@ async function roomPull(force){
     if(data.mz && typeof data.mz === 'object') roomMz = data.mz;
     meetTake(data);
     roomHistTouch();
-    const name = store.get('fb-name', '').slice(0, 30);
+    const name = store.get('my-name', '').slice(0, 30);
     const meNow = data.members && data.members[DEV];
-    if(data.open === true && !(meNow && meNow.name === name && Date.now() - meNow.at < 25000)){ data.members = Object.assign(data.members || {}, { [DEV]:{ name, at:Date.now() } }); roomFetch(roomPath('members/' + DEV), { method:'PUT', body:JSON.stringify(data.members[DEV]) }).catch(() => {}); }
+    if(data.open === true && !(meNow && meNow.name === name && Date.now() - meNow.at < 25000)){ data.members = Object.assign(data.members || {}, { [DEV]:{ name, at:Date.now() } }); roomData(roomPath('members/' + DEV), { method:'PUT', body:JSON.stringify(data.members[DEV]) }).catch(() => {}); }
     const sig = roomSigOf(data);
     if(!force && sig === roomSig) return;
     if(roomApply(data)){ if(provOf() && !provBusy && !provList && !force) setTimeout(provMerge, 0); syncHolds(); roomItems = clean(data.items || {}) || {}; cmAiWeave(); roomMembers = clean(data.members || {}) || {}; roomSig = sig; chatNotify(); if(force) roomNote = ''; if(typing()) pendingRender = true; else render(); }
@@ -10473,11 +10476,11 @@ async function roomClaim(c){ if((provOf() || {}).c === c){ roomNote = CHARS[c].n
   roomBusy = true;
   let note = '';
   try {
-    const r = await roomFetch(roomPath('own/' + c), { headers:{ 'X-Firebase-ETag':'true' } }), etag = r.headers.get('ETag'), cur = await r.json();
+    const r = await roomData(roomPath('own/' + c)), etag = r.sha, cur = await r.json();
     if(!r.ok) throw r.status; // 読めなかった（つながらない）
     if(cur && cur.dev !== DEV) note = CHARS[c].name + 'の本は、ほかの人がロックしています。';
     else {
-      const put = await roomFetch(roomPath('own/' + c), { method:'PUT', headers:{ 'if-match':etag }, body:JSON.stringify({ dev:DEV, name:store.get('fb-name', '').slice(0, 30) }) });
+      const put = await roomData(roomPath('own/' + c), { method:'PUT', ifSha:etag, body:JSON.stringify({ dev:DEV, name:store.get('my-name', '').slice(0, 30) }) });
       if(put.status >= 500) throw put.status;
       if(!put.ok) note = 'ほかの人が、先にロックしました。';
     }
@@ -10492,7 +10495,7 @@ async function roomRelease(c){ trialEnd();
   if(roomBusy) return;
   try {
     if(mine(c)){ selfFree = c; store.remove('lockbase-' + c); clearTimeout(roomTimer); await roomPush(); }
-    const r = await roomFetch(roomPath('own/' + c), { method:'DELETE' });
+    const r = await roomData(roomPath('own/' + c), { method:'DELETE' });
     if(!r.ok) throw 0;
   } catch(e){ roomNote = '部屋につながりません。'; render(); return; }
   roomSig = ''; await roomPull(true);
@@ -10564,7 +10567,7 @@ async function roomJoin(text){
   } catch(e){ roomBusy = false; roomNote = e === 'no-repo' ? '番号だけでは入れません。部屋のメンバーに、招待リンクをもらってください。' : 'リポジトリに接続できません。通信環境の良い場所で、もう一度お試しください。'; render(); }
 }
 async function roomClose(open){
-  try { const r = await roomFetch(roomPath('open'), { method:'PUT', body:JSON.stringify(!!open) }); if(!r.ok) throw 0; roomOpen = !!open; roomNote = open ? '部屋を開けました。' : '部屋を閉じました。開けるまで、誰も本を進められず、書いたものも送れません。'; }
+  try { const r = await roomData(roomPath('open'), { method:'PUT', body:JSON.stringify(!!open) }); if(!r.ok) throw 0; roomOpen = !!open; roomNote = open ? '部屋を開けました。' : '部屋を閉じました。開けるまで、誰も本を進められず、書いたものも送れません。'; }
   catch(e){ roomNote = '部屋につながりません。'; }
   render();
 }
@@ -10582,14 +10585,14 @@ async function roomBanSet(d, on){
   banAsk = '';
   let note = '';
   try {
-    const r = await roomFetch(roomPath('ban'), { method:'PUT', body:JSON.stringify(b) });
+    const r = await roomData(roomPath('ban'), { method:'PUT', body:JSON.stringify(b) });
     if(!r.ok) throw 0;
     if(on){
       for(const [c, dv] of hostConns) if(dv === d){ try { c.send({ t:'denied' }); } catch(e){} setTimeout(() => { try { c.close(); } catch(e){} }, 300); }
       const own = store.get('own', {});
       if(boxOn()){ boxAdmitted.delete(d); await boxCall([{ o:'drop', dev:d }]); const F = vfsLoad(); for(const k of Object.keys(F)) if(/^rooms\/[A-Z2-9]{8}\/(s-[a-z0-9]+\/)?own\//.test(k)){ if(F[k].content === undefined) await boxDo('GET', k); if(F[k] && (ghDecode(F[k]) || {}).dev === d) await boxDo('DELETE', k, { sha:F[k].sha }); } delete repoSeen.dirs.own; } // ロックの中身をまだ読んでいなければ、読んでから確かめる
       else if(roomLocal()){ const F = vfsLoad(); let n = 0; for(const k of Object.keys(F)) if(/^rooms\/[A-Z2-9]{8}\/(s-[a-z0-9]+\/)?own\//.test(k) && (ghDecode(F[k]) || {}).dev === d){ delete F[k]; n++; } if(n) vfsSave(); delete repoSeen.dirs.own; }
-      else for(const c of [...CHAR_IDS, 'guide']) if(own[c] && own[c].dev === d) try { await roomFetch(roomPath('own/' + c), { method:'DELETE' }); } catch(e){}
+      else for(const c of [...CHAR_IDS, 'guide']) if(own[c] && own[c].dev === d) try { await roomData(roomPath('own/' + c), { method:'DELETE' }); } catch(e){}
       const a = store.get('room-allowed', {}); if(a[d]){ delete a[d]; store.set('room-allowed', a); }
       note = who + 'を、部屋から外しました。';
     } else note = who + 'を、また部屋に入れるようにしました。' + (roomLocal() ? who + 'が招待リンクを開いたら、［許可する］を押してください。' : '［招待リンクをコピー］を押して、招待リンクを送ると、' + who + 'は部屋に入れます。');
@@ -10624,7 +10627,7 @@ const aiInviteHtml = () => EMBED ? '' : '<p style="margin-top:14px">自分が契
 async function roomDelete(){
   try {
     if(boxOn()){ const e = await boxCall([{ o:'end' }]); if(e.http !== 200 || !e.res[0] || e.res[0].status !== 200) throw 0; } // 預かり箱を終わりにできなければ、部屋は消さない
-    else { const r = await roomFetch(roomUrl(), { method:'DELETE' }); if(!r.ok) throw 0; }
+    else { const r = await roomData(roomUrl(), { method:'DELETE' }); if(!r.ok) throw 0; }
     if(roomLocal()){ const code = room; liveAll({ t:'ended' }); roomHistDrop(code); await new Promise(z => setTimeout(z, 1500)); roomWiped = true; try { localStorage.removeItem(BASE + 'room'); } catch(e){} roomWipe(code); location.reload(); return; } // 参加者が「終わった」を読む間だけ待つ
     try { localStorage.removeItem(BASE + 'room-' + room + '-host-of'); } catch(e){}
     roomLeave();
@@ -10726,7 +10729,7 @@ async function roomKeyJoin(){
   location.reload();
 }
 // 部屋の中での作品の名前：名前を付けていない自分の作品は、だれの作品か分かるように出す
-const roomNameOf = id => id === '' && !LS.get('work-name', '') ? (store.get('fb-name', '') || 'ホスト').slice(0, 20) + 'の作品' : workName(id);
+const roomNameOf = id => id === '' && !LS.get('work-name', '') ? (store.get('my-name', '') || 'ホスト').slice(0, 20) + 'の作品' : workName(id);
 function roomWorksHtml(host){
   const list = roomWorks(), used = new Set(list.map(x => LS.get(slotKey(x.id, 'work'), x.id ? null : '')));
   const ask = '<button class="sm" id="slotYes">部屋で使う作品を替える</button><button class="sm" id="slotNo">やめる</button>';
@@ -10922,7 +10925,7 @@ const fileSize = n => (n >= 1024 ? Math.round(n / 1024) + 'KB' : n + 'B');
 // 付いているファイルを、取ってきて保存する
 async function threadFile(id, name){
   try {
-    const v = await (await roomFetch(ROOM_DB + room + '-file/' + id + '.json')).json(), m = typeof v === 'string' && v.match(/^data:[^;,]*;base64,([A-Za-z0-9+\/=]+)$/);
+    const v = await (await roomData(ROOM_HEAD + room + '-file/' + id)).json(), m = typeof v === 'string' && v.match(/^data:[^;,]*;base64,([A-Za-z0-9+\/=]+)$/);
     if(!m) throw 0;
     const bin = atob(m[1]), u8 = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type:'application/octet-stream' })); a.download = String(name || 'file').replace(/[\\\/:*?"<>|]/g, '_').slice(0, 80); document.body.appendChild(a); a.click(); a.remove();
@@ -11148,7 +11151,7 @@ function render(){
   on('fbReset', () => { fbDrafts.edit = fbOrig; render(); });
   on('fbCancel', () => { fbOpen = false; fbMax = false; fbNote = ''; cmOld = false; cmHoldUnread = ''; render(); });
   const fbN = document.getElementById('fbName');
-  if(fbN){ fbN.value = store.get('fb-name', ''); fbN.oninput = () => store.set('fb-name', fbN.value.trim()); }
+  if(fbN){ fbN.value = store.get('my-name', ''); fbN.oninput = () => store.set('my-name', fbN.value.trim()); }
   on('fbSend', sendFeedback);
   on('fbMic', fbMic);
   on('cmOldBtn', () => { cmOld = true; fbNote = ''; render(); });
@@ -11220,9 +11223,9 @@ function render(){
   document.querySelectorAll('[data-cmcopy]').forEach(el => { el.onclick = () => { const m = cmMsgOf(el.dataset.cmcopy); cmSheet = ''; if(m) navigator.clipboard.writeText(m.text).then(() => { fbNote = 'コピーしました。'; render(); }, () => { fbNote = 'コピーできませんでした。'; render(); }); else render(); }; });
   document.querySelectorAll('[data-cmat]').forEach(el => { el.onclick = () => cmAppend('@' + el.dataset.cmat + ' '); });
   document.querySelectorAll('[data-cmpara]').forEach(el => { el.onclick = () => { const ps = lastView ? String(lastView.text || '').split(/\n+/).map(x => x.trim()).filter(Boolean) : [], p = ps[+el.dataset.cmpara]; cmPlus = false; if(p) cmAppend('> ' + p.slice(0, 200) + '\n' + cmNowTag() + '\n'); }; });
-  const ra = document.getElementById('roomAdopt'); if(ra) ra.onchange = () => { store.set('adopt-skip', itemList().filter(cmWaiting).map(x => x[0]).slice(-200)); roomFetch(roomPath('adopt'), { method:'PUT', body:JSON.stringify(ra.value) }).then(() => { roomSig = ''; roomPull(true); }).catch(() => { roomNote = '部屋につながりません。'; render(); }); };
+  const ra = document.getElementById('roomAdopt'); if(ra) ra.onchange = () => { store.set('adopt-skip', itemList().filter(cmWaiting).map(x => x[0]).slice(-200)); roomData(roomPath('adopt'), { method:'PUT', body:JSON.stringify(ra.value) }).then(() => { roomSig = ''; roomPull(true); }).catch(() => { roomNote = '部屋につながりません。'; render(); }); };
   const fbCl = document.getElementById('fbClaude'); if(fbCl) fbCl.onchange = () => { fbClaude = fbCl.checked; };
-  document.querySelectorAll('[data-icon]').forEach(el => { el.onclick = () => { store.set('fb-icon', el.dataset.icon); if(room){ myDirty = true; myFlush(); liveSend(); } render(); }; });
+  document.querySelectorAll('[data-icon]').forEach(el => { el.onclick = () => { store.set('my-icon', el.dataset.icon); if(room){ myDirty = true; myFlush(); liveSend(); } render(); }; });
   on('fbNotify', () => { Notification.requestPermission().then(() => render()); });
   const fbFi = document.getElementById('fbFind');
   if(fbFi){ // 言葉を入れるそばから絞り込む。変換の途中では動かさず、確定したときに絞り込む。描き直すと欄が作り直されるので、入れる場所（カーソル）を戻す
@@ -11305,9 +11308,9 @@ function render(){
   document.querySelectorAll('[data-provyes]').forEach(q => { q.onclick = () => provAnswer(q.dataset.provyes, true); });
   document.querySelectorAll('[data-provno]').forEach(q => { q.onclick = () => provAnswer(q.dataset.provno, false); });
   on('roomToggle', () => roomClose(!roomOpen));
-  const rg = document.getElementById('roomGap'); if(rg) rg.onchange = () => { roomFetch(roomPath('gap'), { method:'PUT', body:JSON.stringify(+rg.value) }).then(() => { roomSig = ''; roomPull(true); }).catch(() => { roomNote = '部屋につながりません。'; render(); }); };
+  const rg = document.getElementById('roomGap'); if(rg) rg.onchange = () => { roomData(roomPath('gap'), { method:'PUT', body:JSON.stringify(+rg.value) }).then(() => { roomSig = ''; roomPull(true); }).catch(() => { roomNote = '部屋につながりません。'; render(); }); };
   const rn = document.getElementById('roomName');
-  if(rn){ rn.value = store.get('fb-name', ''); rn.onchange = () => { const name = rn.value.trim().slice(0, 30); store.set('fb-name', name); for(const c of CHAR_IDS.filter(mine)) roomFetch(roomPath('own/' + c), { method:'PUT', body:JSON.stringify({ dev:DEV, name }) }).catch(() => {}); roomSig = ''; roomPull(); }; }
+  if(rn){ rn.value = store.get('my-name', ''); rn.onchange = () => { const name = rn.value.trim().slice(0, 30); store.set('my-name', name); for(const c of CHAR_IDS.filter(mine)) roomData(roomPath('own/' + c), { method:'PUT', body:JSON.stringify({ dev:DEV, name }) }).catch(() => {}); roomSig = ''; roomPull(); }; }
   on('roomJoinBtn', () => roomJoin(document.getElementById('roomCode').value));
   document.querySelectorAll('[data-roomback]').forEach(el => { el.onclick = () => roomBack(el.dataset.roomback); });
   document.querySelectorAll('[data-roomdrop]').forEach(el => { el.onclick = () => { roomDropAsk = el.dataset.roomdrop; render(); }; });
@@ -11353,7 +11356,7 @@ function render(){
   on('meetStartBtn', meetStart); on('meetPrev', () => meetStep(-1)); on('meetNext', () => meetStep(1)); on('meetTake', meetTakeOver);
   on('meetEndBtn', () => { meetEnding = true; render(); }); on('meetEndNo', () => { meetEnding = false; render(); }); on('meetEndYes', meetEnd);
   on('roomCallSave', () => { const el = document.getElementById('roomCallIn'), v = el ? el.value.trim() : ''; if(v && !meetUrl(v)){ roomNote = '通話のリンクは、https:// で始まるものを入れてください。'; render(); return; }
-    roomFetch(roomPath('call'), { method:'PUT', body:JSON.stringify(meetUrl(v)) }).then(() => { roomSig = ''; return roomPull(true); }).then(() => { roomNote = v ? '通話のリンクを保存しました。' : '通話のリンクを消しました。'; render(); }).catch(() => { roomNote = '部屋につながりません。'; render(); }); });
+    roomData(roomPath('call'), { method:'PUT', body:JSON.stringify(meetUrl(v)) }).then(() => { roomSig = ''; return roomPull(true); }).then(() => { roomNote = v ? '通話のリンクを保存しました。' : '通話のリンクを消しました。'; render(); }).catch(() => { roomNote = '部屋につながりません。'; render(); }); });
   { const d = document.getElementById('mzBdDays'); if(d) d.onchange = () => { store.set('mz-board-days', +d.value || 7); d.blur(); render(); }; }
   document.querySelectorAll('[data-bd]').forEach(el => { el.onclick = () => { let v = null; try { v = JSON.parse(el.dataset.bd); } catch(e){} if(!Array.isArray(v) || !cmTabs().includes(v[0])) return;
     cmFilter = v[0]; store.set('cm-filter', cmFilter); cmFlLoad(); cmFl = cmFlClean({ ...v[1], sort:cmFl.sort }); cmFlSave(); mzPanel = false; menuOpen = false; mapOpen = false; cmThread = null; cmNew = false; fbFind = ''; fbOpen = true; render(); }; }); // 数字を押すと、通信の一覧を、その中身に絞り込んで開く（Redmine の集計と同じ）
@@ -11384,7 +11387,7 @@ function render(){
   // 配った版：通信に入ってきたメタゾンビから、作った人に知らせる
   document.querySelectorAll('[data-mzrep]').forEach(el => { el.onclick = () => mzRepOpen(el.dataset.mzrep); });
   { const el = document.getElementById('mzPubOn'); if(el) el.onchange = () => store.set('mz-pub', el.checked); }
-  { const el = document.getElementById('roomMzSeal'); if(el) el.onchange = () => { roomFetch(roomPath('mzseal'), { method:'PUT', body:JSON.stringify(el.value === 'propose' ? 'propose' : 'adopt') }).then(() => { roomSig = ''; roomPull(true); }).catch(() => { roomNote = '部屋につながりません。'; render(); }); }; }
+  { const el = document.getElementById('roomMzSeal'); if(el) el.onchange = () => { roomData(roomPath('mzseal'), { method:'PUT', body:JSON.stringify(el.value === 'propose' ? 'propose' : 'adopt') }).then(() => { roomSig = ''; roomPull(true); }).catch(() => { roomNote = '部屋につながりません。'; render(); }); }; }
   document.querySelectorAll('[data-chgundo]').forEach(el => { el.onclick = () => { const c = chgList()[+el.dataset.chgundo]; if(c && confirm('「' + c.kind + '」を取り消しますか？')) chgUndo(c.id); }; });
   document.querySelectorAll('[data-chggo]').forEach(el => { el.onclick = () => { chgPanel = false; cmGo(el.dataset.chggo); }; });
   on('bookbtn', () => { bookPanel = true; roomPanel = packPanel = linkPanel = false; menuOpen = false; render(); });
@@ -11410,7 +11413,7 @@ function render(){
   on('workNew', workNew); on('workCopy', workCopy); on('roomKeep', roomKeep); on('oldOk', () => { oldSeen = ''; render(); }); on('slotGo', () => { if(slotWait !== null) slotGo(slotWait); });
   document.querySelectorAll('[data-rslot]').forEach(q => { q.onclick = () => { slotAsk = 's:' + q.dataset.rslot; render(); }; }); document.querySelectorAll('[data-rslotadd]').forEach(q => { q.onclick = () => { slotAsk = 'a:' + q.dataset.rslotadd; render(); }; }); on('slotYes', () => { const [k, v] = [slotAsk.slice(0, 1), slotAsk.slice(2)]; slotAsk = ''; if(k === 's') slotSet(v); else slotAdd(v); }); on('slotNo', () => { slotAsk = ''; render(); });
 
-  on('roomTakeSet', () => { const v = document.getElementById('roomTakeSet').checked; roomFetch(roomPath('take'), { method:'PUT', body:JSON.stringify(v) }).then(() => { roomSig = ''; return roomPull(true); }).catch(() => { roomNote = '設定できませんでした。'; }).then(render); });
+  on('roomTakeSet', () => { const v = document.getElementById('roomTakeSet').checked; roomData(roomPath('take'), { method:'PUT', body:JSON.stringify(v) }).then(() => { roomSig = ''; return roomPull(true); }).catch(() => { roomNote = '設定できませんでした。'; }).then(render); });
   for(const [k, f] of [['wopen', workOpen], ['wdel', id => { shelfDelAsk = id; render(); }], ['wdelno', () => { shelfDelAsk = ''; render(); }], ['wdelyes', id => { shelfDelAsk = ''; workWipe(id); render(); }], ['wname', id => { const n = workAsk('作品の名前', workName(id)); if(!n) return; if(id) LS.set('shelf', shelfList().map(x => (x.id === id ? { ...x, name:n } : x))); else LS.set('work-name', n); render(); }]]) document.querySelectorAll('[data-' + k + ']').forEach(q => { q.onclick = () => f(q.dataset[k]); });
   on('packOn', () => { const slug = repoSlug(document.getElementById('packRepo').value), key = document.getElementById('packKey').value.trim(); if(!slug){ packNote = 'リポジトリの名前を、「持ち主/リポジトリ」の形で入れてください。'; render(); return; } workOpen(shelfPack(slug, key)); });
   on('packCopy', () => { navigator.clipboard.writeText(packLink(PACK, store.get('pack-key', ''))).then(() => { packNote = 'リンクをコピーしました。'; render(); }, () => { packNote = 'コピーできませんでした。'; render(); }); });
@@ -11528,7 +11531,7 @@ async function soloReplies(){
 // 1人のとき：新しいスレッドは、自分だけのメモ
 function memoNew(text){
   const m = issueMeta(), id = DEV + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-  roomItems[id] = { title:'[' + m.name + ' ' + m.para + '] ' + text.replace(/\s+/g, ' ').slice(0, 40), text, by:store.get('fb-name', '') || '自分', o:Date.now(), at:current + ':' + m.para, free:true, ...(fbClaude && TEST_BUILD && ghLinked() ? { claude:true } : {}) };
+  roomItems[id] = { title:'[' + m.name + ' ' + m.para + '] ' + text.replace(/\s+/g, ' ').slice(0, 40), text, by:store.get('my-name', '') || '自分', o:Date.now(), at:current + ':' + m.para, free:true, ...(fbClaude && TEST_BUILD && ghLinked() ? { claude:true } : {}) };
   fbClaude = false; memoSave(); cmDraftPut('new', ''); cmNew = false; cmPlus = false; cmThread = id; cmScroll = true; render();
 }
 let cmThread = null, cmNew = false, cmFilter = String(store.get('cm-filter', 'all')), cmSheet = '', cmPlus = false, cmScroll = false, cmAdopting = false;
@@ -11597,7 +11600,7 @@ const ICONS = ['🙂', '😎', '🤠', '🧐', '😴', '🤖', '👻', '🐱', '
 // 発言の横のアイコン。dev：書いた人の端末。選んでいなければ、色つきの丸に名前の頭文字
 function cmAv(dev, name){
   if(dev === 'ai') return '<i class="cm-av">🤖</i>';
-  const icon = dev === DEV ? store.get('fb-icon', '') : ((roomMembers[dev] || {}).icon || '');
+  const icon = dev === DEV ? store.get('my-icon', '') : ((roomMembers[dev] || {}).icon || '');
   if(ICONS.includes(icon)) return '<i class="cm-av">' + icon + '</i>';
   let h = 0; for(const ch of String(dev)) h = (h * 31 + ch.charCodeAt(0)) % 360;
   return '<i class="cm-av" style="background:hsl(' + h + ' 35% 30%)">' + escText([...String(name || '?').trim()][0] || '?') + '</i>';
@@ -11847,7 +11850,7 @@ function cmListHtml(){
     + (hits ? (hits.length ? '<p class="cm-none" style="padding:8px 14px">見つかった書きこみ　' + hits.length + ' 件</p>' + hits.map(hit).join('') : '<p class="cm-none">' + (ft ? '絞り込みに合う書きこみは、ありません。' : '見つかりません。') + '</p>' + clrBtn)
       : pend + (list.length ? list.map(row).join('') : '<p class="cm-none">' + (ft ? '絞り込みに合うスレッドは、ありません。</p>' + clrBtn + '<p class="cm-none" hidden>' : cmFilter === 'mz' ? 'いま、封印していないメタゾンビはいません。' : cmFilter === 'mzdone' ? '封印したメタゾンビは、まだいません。' : room && cmFilter === 'follow' && all.length ? 'フォロー中のスレッドは、ありません。自分が立てた・返信した・呼ばれたスレッドは、自動でフォローします。［すべて］で、部屋のスレッドを全部見られます。' : f ? '見つかりません。' : '') + '</p>')) + '</div>'
 
-    + '<details class="cm-set"' + (room ? '' : ' hidden') + '><summary>名前・アイコン・通知</summary><input id="fbName" placeholder="呼び名（本名は入れない）" maxlength="30"><div class="cm-icons">' + ICONS.map(e => '<button data-icon="' + e + '"' + (store.get('fb-icon', '') === e ? ' class="on"' : '') + '>' + e + '</button>').join('') + '<button data-icon=""' + (ICONS.includes(store.get('fb-icon', '')) ? '' : ' class="on"') + ' style="width:auto;padding:0 10px;font-size:13px">なし</button></div>'
+    + '<details class="cm-set"' + (room ? '' : ' hidden') + '><summary>名前・アイコン・通知</summary><input id="fbName" placeholder="呼び名（本名は入れない）" maxlength="30"><div class="cm-icons">' + ICONS.map(e => '<button data-icon="' + e + '"' + (store.get('my-icon', '') === e ? ' class="on"' : '') + '>' + e + '</button>').join('') + '<button data-icon=""' + (ICONS.includes(store.get('my-icon', '')) ? '' : ' class="on"') + ' style="width:auto;padding:0 10px;font-size:13px">なし</button></div>'
     + ('Notification' in window ? '<p>' + (Notification.permission === 'granted' ? 'このページを開いているあいだ、新しい話が来ると知らせます。' : Notification.permission === 'denied' ? '通知が止められています。ブラウザの設定で許すと、出せます。' : '新しい話が来たときに、知らせを出せます。') + '</p>' + (Notification.permission === 'default' ? '<button id="fbNotify">通知を出すようにする</button>' : '') : '') + '</details>' + cmInputHtml(null) + cmRowSheetHtml() + cmFlSheetHtml(q ? hits.length : list.length)
     + (cmAsk === 'allread' ? '<div class="cm-shade" id="cmAskNo"></div><div class="cm-dlg"><b>全部既読にする</b><span>いま一覧に出ているスレッドを、全部既読にします。</span><div class="b"><button id="cmAskNo2">やめる</button><button id="cmAllReadYes" class="go">既読にする</button></div></div>' : '') + '</div>';
 }
@@ -12006,7 +12009,7 @@ async function threadRename(k, name){
   if(!it || !name){ render(); return; }
   if(it.mz){ mzRename(k, name); return; }
   if(!room){ it.name = name; memoSave(); render(); return; }
-  try { const res = await roomFetch(roomPath('items/' + k), { method:'PATCH', body:JSON.stringify({ name }) }); if(!res.ok) throw 0; it.name = name; roomSig = ''; }
+  try { const res = await roomData(roomPath('items/' + k), { method:'PATCH', body:JSON.stringify({ name }) }); if(!res.ok) throw 0; it.name = name; roomSig = ''; }
   catch(e){ fbNote = '送信できませんでした。通信環境の良い場所で、もう一度お試しください。'; }
   render();
 }
@@ -12100,7 +12103,7 @@ function cmMarkVisible(){
   if(last < 0) return;
   const seen = store.get('seen-items', {});
   if((seen[k] || 0) < last + 1){ seen[k] = last + 1; store.set('seen-items', seen); chatBadge(); }
-  if(room && roomOpen && !/^mz_/.test(k) && !mineKey(k) && !(it.seen && it.seen[DEV])){ it.seen = Object.assign(it.seen && typeof it.seen === 'object' ? it.seen : {}, { [DEV]:1 }); roomFetch(roomPath('items/' + k + '/seen/' + DEV), { method:'PUT', body:'1' }).catch(() => {}); }
+  if(room && roomOpen && !/^mz_/.test(k) && !mineKey(k) && !(it.seen && it.seen[DEV])){ it.seen = Object.assign(it.seen && typeof it.seen === 'object' ? it.seen : {}, { [DEV]:1 }); roomData(roomPath('items/' + k + '/seen/' + DEV), { method:'PUT', body:'1' }).catch(() => {}); }
 }
 function cmOnScroll(){
   if(!fbOpen || !cmThread) return;
@@ -12167,7 +12170,7 @@ const visRes = it => { const now = Date.now(); return Object.entries(it.re && ty
 const composeAt = () => (fbFind.trim() || fbView === 'other' ? 'here' : fbView);
 // スレッドの書きこみの数（既読の数 seen-items は、この数で数える）
 const sizeOf = it => 1 + visRes(it).length;
-const myName = () => store.get('fb-name', '');
+const myName = () => store.get('my-name', '');
 // 呼ばれたか：全角の「＠」も「@」と同じに扱う
 const atNorm = t => String(t == null ? '' : t).replace(/＠/g, '@');
 const callsMe = t => { const s = atNorm(t); return /@all(?![\w])/i.test(s) || (!!myName() && s.includes('@' + myName())); };
@@ -12237,7 +12240,7 @@ async function threadAi(k){
     const self = !mine || mine.self, on = !mine;
     if(!room){ if(self){ if(on) it.claude = true; else delete it.claude; } else delete roomItems[mine.id]; cmAiWeave(); memoSave(); render(); return; }
     try {
-      const res = await roomFetch(roomPath('items/' + (self ? k : mine.id)), self ? { method:'PATCH', body:JSON.stringify({ claude:on }) } : { method:'DELETE' });
+      const res = await roomData(roomPath('items/' + (self ? k : mine.id)), self ? { method:'PATCH', body:JSON.stringify({ claude:on }) } : { method:'DELETE' });
       if(!res.ok) throw 0;
       if(self) it.claude = on; else delete roomItems[mine.id];
       cmAiWeave(); roomSig = '';
@@ -12259,7 +12262,7 @@ async function threadEditSave(id){
   if(!room){ if(rk) Object.assign(it.re[rk], { text:text.slice(0, 1000), edited:true }); else Object.assign(it, { text, edited:true }); fbEdit = null; memoSave(); render(); return; }
   try {
     const body = rk ? { text:text.slice(0, 1000), edited:true } : { text, edited:true, title:String(it.title).split('] ')[0] + '] ' + text.replace(/\s+/g, ' ').slice(0, 40), body:text + '\n\n---\n' + String(it.body || '').split('\n\n---\n').slice(1).join('\n\n---\n') };
-    const res = await roomFetch(roomPath('items/' + k + (rk ? '/re/' + rk : '')), { method:'PATCH', body:JSON.stringify(body) });
+    const res = await roomData(roomPath('items/' + k + (rk ? '/re/' + rk : '')), { method:'PATCH', body:JSON.stringify(body) });
     if(!res.ok) throw 0;
     Object.assign(rk ? it.re[rk] : it, clean(body)); fbEdit = null; roomSig = '';
   } catch(e){ fbNote = '送信できませんでした。通信環境の良い場所で、もう一度お試しください。'; }
@@ -12271,10 +12274,10 @@ async function threadDelete(id){
   cmSheet = ''; if(!rk) cmDraftPut(k, ''); // スレッドごと消すときは、そのスレッドへの書きかけも消す
   if(!room){ if(rk){ if(roomItems[k] && roomItems[k].re) delete roomItems[k].re[rk]; } else delete roomItems[k]; fbDelAsk = ''; memoSave(); render(); return; }
   try {
-    const res = await roomFetch(roomPath('items/' + k + (rk ? '/re/' + rk : '')), { method:'DELETE' });
+    const res = await roomData(roomPath('items/' + k + (rk ? '/re/' + rk : '')), { method:'DELETE' });
     if(!res.ok) throw 0;
-    roomFetch(ROOM_DB + room + '-img/' + (rk ? k + '_' + rk : k) + '.json', { method:'DELETE' }).catch(() => {});
-    roomFetch(ROOM_DB + room + '-file/' + (rk ? k + '_' + rk : k) + '.json', { method:'DELETE' }).catch(() => {});
+    roomData(ROOM_HEAD + room + '-img/' + (rk ? k + '_' + rk : k), { method:'DELETE' }).catch(() => {});
+    roomData(ROOM_HEAD + room + '-file/' + (rk ? k + '_' + rk : k), { method:'DELETE' }).catch(() => {});
     if(rk) delete roomItems[k].re[rk]; else delete roomItems[k];
     fbDelAsk = ''; roomSig = '';
   } catch(e){ fbNote = '送信できませんでした。通信環境の良い場所で、もう一度お試しください。'; }
@@ -12288,7 +12291,7 @@ async function threadRx(id, i){
   if(!room){ if(on) e[DEV] = 1; else delete e[DEV]; cmSheet = ''; memoSave(); render(); return; }
   cmSheet = '';
   try {
-    const res = await roomFetch(roomPath('items/' + (rk ? k + '__' + rk : k) + '/rx/e' + i + '/' + DEV), on ? { method:'PUT', body:'1' } : { method:'DELETE' });
+    const res = await roomData(roomPath('items/' + (rk ? k + '__' + rk : k) + '/rx/e' + i + '/' + DEV), on ? { method:'PUT', body:'1' } : { method:'DELETE' });
     if(!res.ok) throw 0;
     if(on) e[DEV] = 1; else delete e[DEV];
     roomSig = '';
@@ -12480,7 +12483,7 @@ function placeFormWire(box, s){
 function threadReply(k){
   const text = cmDraft(k).trim();
   if(!k || !text) return;
-  if(!room){ const it0 = roomItems[k]; if(it0){ it0.re = it0.re && typeof it0.re === 'object' ? it0.re : {}; it0.re[DEV + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)] = { by:store.get('fb-name', '') || '自分', text:text.slice(0, 4000), o:Date.now() }; memoSave(); cmDraftPut(k, ''); cmPlus = false; cmToBottom = true; } render(); return; }
+  if(!room){ const it0 = roomItems[k]; if(it0){ it0.re = it0.re && typeof it0.re === 'object' ? it0.re : {}; it0.re[DEV + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)] = { by:store.get('my-name', '') || '自分', text:text.slice(0, 4000), o:Date.now() }; memoSave(); cmDraftPut(k, ''); cmPlus = false; cmToBottom = true; } render(); return; }
   if(!roomOpen){ fbNote = 'この部屋は、ホストが閉じました。'; render(); return; }
   const showAt = sendAfter(), rid = DEV + '-' + (showAt || Date.now()).toString(36) + Math.random().toString(36).slice(2, 5);
   const box = store.get('outbox', []);
@@ -12493,7 +12496,7 @@ function threadReply(k){
 async function threadVote(k, i){
   if(!roomOpen) return;
   try {
-    const res = await roomFetch(roomPath('items/' + k + '/votes/' + DEV), { method:'PUT', body:JSON.stringify(i) });
+    const res = await roomData(roomPath('items/' + k + '/votes/' + DEV), { method:'PUT', body:JSON.stringify(i) });
     if(!res.ok) throw 0;
     const it = roomItems[k]; if(it){ it.votes = it.votes && typeof it.votes === 'object' ? it.votes : {}; it.votes[DEV] = i; }
     roomSig = '';
@@ -12502,7 +12505,7 @@ async function threadVote(k, i){
 }
 async function threadImage(k){
   try {
-    const v = await (await roomFetch(ROOM_DB + room + '-img/' + k + '.json')).json();
+    const v = await (await roomData(ROOM_HEAD + room + '-img/' + k)).json();
     if(typeof v !== 'string' || v.length > 600000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(v)) throw 0;
     imgCache[k] = v;
   } catch(e){ fbNote = '画像を読めませんでした。'; }
@@ -12517,7 +12520,7 @@ function fbPickImage(file){
 function issueMeta(){
   const s = loadPlayer(current), sp = spotOf(s), name = CHARS[s.char].name + (s.book === 'monster' ? '（変わったあと）' : '');
   const last = (s.history || []).slice(-5).map(h => '- ' + h.para + '：' + h.chosen).join('\n') || '- （まだ何も選んでいない）';
-  const items = Object.entries(s.items || {}).map(([k, n]) => k + '×' + n).join('、') || 'なし', who = store.get('fb-name', '');
+  const items = Object.entries(s.items || {}).map(([k, n]) => k + '×' + n).join('、') || 'なし', who = store.get('my-name', '');
   return { name, para:s.para, tail:(who ? '\n\n名前：' + who : '') + '\n\n---\n本：' + name + '\n段落：' + s.para + '\n場所：' + (sp ? sp.name : s.place) + '\n時刻：' + fmt(s.clock) + '　体力：' + s.hp + '　持ち物：' + items + '\n版：' + (TEST_BUILD ? BUILD : APP_VERSION) + '\n\n直前に選んだもの\n' + last };
 }
 // 送ってよい時刻（0 なら今すぐ）。決めた時刻より前なら、その時刻まで待つ
@@ -12539,7 +12542,7 @@ function queueIssue(id, label, head, main, auto, extra){
 function unqueue(id){
   store.set('outbox', store.get('outbox', []).filter(x => x.id !== id));
   const sent = store.get('sent', {});
-  if(room && sent[id]){ roomFetch(roomPath('items/' + sent[id]), { method:'DELETE' }).catch(() => {}); roomFetch(ROOM_DB + room + '-img/' + sent[id] + '.json', { method:'DELETE' }).catch(() => {}); delete roomItems[sent[id]]; delete sent[id]; store.set('sent', sent); }
+  if(room && sent[id]){ roomData(roomPath('items/' + sent[id]), { method:'DELETE' }).catch(() => {}); roomData(ROOM_HEAD + room + '-img/' + sent[id], { method:'DELETE' }).catch(() => {}); delete roomItems[sent[id]]; delete sent[id]; store.set('sent', sent); }
 }
 // ===== 下書き。直した文・足した段落・直した選択肢・足した選択肢は、まずこの端末の画面にすぐ出る =====
 const draftOf = key => Object.assign({ paras:[], ins:[], labels:{}, del:[], off:[], add:[], cond:{} }, store.get('draft', {})[key]);
@@ -13071,7 +13074,7 @@ function bookPanelWire(){
     const need = needClean({ clear:f.need.clear, ...Object.fromEntries(['flag', 'noflag', 'have', 'lack'].map(k => [k, f.need[k].split(/[、,，]/)])) }); if(need) x.need = need;
     if(CUSTOM || roomRo()){ alert(editNo('')); return; }
     const all = store.get('draft-books', {}); all[id] = x; store.set('draft-books', all);
-    if(room) roomFetch(roomPath('own/' + id), { method:'PUT', body:JSON.stringify({ dev:DEV, name:store.get('fb-name', '').slice(0, 30) }) }).catch(() => {}); // 新しい本は、作った人がロックする
+    if(room) roomData(roomPath('own/' + id), { method:'PUT', body:JSON.stringify({ dev:DEV, name:store.get('my-name', '').slice(0, 30) }) }).catch(() => {}); // 新しい本は、作った人がロックする
     fbeUnit = { key:'books', t:'book', x:{ id, ...x } };
     queueIssue('book|' + id, '追加の案', '本の追加：' + name, '### 本（キャラ）の追加\n\n名前：' + name + '\n映像に出る呼び名：' + (x.osd || name) + '\nもとにする本：' + CHARS[x.like].name + '\n始まる場所：' + (BOOKS[x.like].spots[x.start] || {}).name + '\n始まる時刻：' + fmt(t) + (need ? '\n出る条件：' + needList(need).join('、') : ''), false, { at:'all' });
     store.set('current', id);
@@ -14988,7 +14991,7 @@ if(room){
     hostCfgFix(); pkSend();
     // 開き直したら、残っているものを送り直す（通信の書きこみで、届かなかったと出ているものは、［もう一度送る］を押したときだけ）
     { const box = store.get('outbox', []); if(box.some(x => x && x.fail && !cmChat(x))) store.set('outbox', box.map(x => (x && x.fail && !cmChat(x) ? { ...x, fail:false } : x))); if(store.get('outbox', []).some(x => x && !x.fail)) roomSendItems(); }
-    if(!store.get('fb-name', '')){ roomPanel = true; roomNote = '最初に呼び名を入れて、進める本をロックしてください。'; render(); }
+    if(!store.get('my-name', '')){ roomPanel = true; roomNote = '最初に呼び名を入れて、進める本をロックしてください。'; render(); }
   });
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') roomPull(); });
   document.addEventListener('focusout', () => { setTimeout(() => { if(pendingRender && !typing()){ pendingRender = false; render(); } }, 80); });
