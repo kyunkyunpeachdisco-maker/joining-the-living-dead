@@ -615,7 +615,7 @@ const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length 
 const openIds = () => CHAR_IDS.filter(bookOpen);
 const APP_VERSION = '__APP_VERSION__';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
-const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-12-04 00:27 17fc29c';
+const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 2026-12-04 04:06 d65909e';
 const EMBED = /*EMBED*/null/*EMBED*/;
 const GAME_REPO = 'kyunkyunpeachdisco-maker/joining-the-living-dead', FEEDBACK_KINDS = ['文章', '選択肢', '不具合', '追加の案', 'その他'];
 const BOOKS = {};
@@ -703,6 +703,10 @@ function kgRoomPat(repo){
   try { return keygate.getToken(repo, 'owner-rw') || keygate.getToken(repo, 'friend-rw') || ''; } catch(e){ return ''; }
 }
 function kgFindRepo(){ if(EMBED || !window.keygate) return ''; try { return keygate.findRepo(KG_APP) || ''; } catch(e){ return ''; } }
+// 公開版で部屋を作るとき：キー・ターミナルに作業用リポジトリが登録してあれば、部屋の記録（進行・通信・ロック）をそのリポジトリに置く（#126）。
+// 公開版では書き換えをしないので、部屋は書き換えられない形（ro）で作り、本の中身はリポジトリから読まない（pub）。招待リンクにトークンは入れない。部屋の外の設定（作品の保存など）は、リポジトリにつながないまま
+function pubRoomRepo(){ return TEST_BUILD || EMBED || CUSTOM || room ? null : kgOwn(); }
+const viaHost = () => roomLocal() || !TEST_BUILD; // 番号で入る人は、ホストを通して読み書きする（公開版の部屋は、リポジトリにあっても、招待リンクにトークンを入れない）
 let roomApplying = false, roomTimer = 0;
 let saveWarned = false;
 // localStorage が使えない環境でも遊べるよう、メモリにも同じ内容を持っておく（その場合はページを閉じると消える）
@@ -9301,7 +9305,7 @@ function workCopy(){
   if(id) workOpen(id);
 }
 // 部屋の作品を、棚に入れる。一緒に作る部屋：同じリポジトリを書き換える作品。遊ぶ部屋：ホストが許したとき、中身を端末に残す
-const roomTakeOk = () => !!room && !isHost() && (!roomLocal() || ((repoSeen.files[repoBase() + 'room.json'] || {}).data || {}).take === true);
+const roomTakeOk = () => !!room && !isHost() && roomCfg().pub !== true && (!roomLocal() || ((repoSeen.files[repoBase() + 'room.json'] || {}).data || {}).take === true);
 // 棚にある、同じ作品：作品IDが同じもの。なければ、同じ部屋から入れたもの（番号のない作品に、あとから番号が付いたとき）
 const gotSame = () => { const l = shelfList().filter(x => x.kind === 'got'), u = uidNow(); return (u && l.find(x => x.uid === u)) || l.find(x => x.room === room + (slot ? ':' + slot : '') && (!x.uid || !u)) || null; };
 async function roomKeep(){
@@ -9414,7 +9418,7 @@ async function repoSync(){
   for(const d of ['m', 'own']) if(!top.some(f => f.type === 'dir' && f.name === d)) delete repoSeen.dirs[d];
   // 採用されたものを読む
   const bk = await list('book'), of = (bk || []).find(f => f.name === 'overlay.json');
-  if(of && of.sha !== overlaySha && !CUSTOM){ const r = await ghApi('book/overlay.json', { raw:true }); if(r.ok){ try { const o = clean(JSON.parse(await r.text())); uidTake(o); overlay = { base:(o && o.base) || null, keys:(o && o.keys) || {}, items:(o && o.items) || {}, poses:(o && o.poses) || {}, spots:(o && o.spots) || {}, books:(o && o.books) || {}, cams:(o && o.cams) || {}, auto:(o && o.auto) || null }; overlaySha = of.sha; overlayPoses(); store.set('overlay', overlay); } catch(e){} } }
+  if(of && of.sha !== overlaySha && !CUSTOM && roomCfg().pub !== true){ const r = await ghApi('book/overlay.json', { raw:true }); if(r.ok){ try { const o = clean(JSON.parse(await r.text())); uidTake(o); overlay = { base:(o && o.base) || null, keys:(o && o.keys) || {}, items:(o && o.items) || {}, poses:(o && o.poses) || {}, spots:(o && o.spots) || {}, books:(o && o.books) || {}, cams:(o && o.cams) || {}, auto:(o && o.auto) || null }; overlaySha = of.sha; overlayPoses(); store.set('overlay', overlay); } catch(e){} } }
   hostPin(); repoOk = true; repoAt = Date.now();
 }
 // 読んだものと自分の分から、部屋の中身を組み立てる
@@ -10527,7 +10531,8 @@ async function roomCreate(play, want, pass){
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', rnd = crypto.getRandomValues(new Uint8Array(8));
   const code = want || Array.from(rnd, n => abc[n % 32]).join('');
   const passSet = () => { if(pass) localStorage.setItem(BASE + 'room-' + code + '-host-pass', JSON.stringify(pass)); }; // 合言葉で入れるのは、最初の1人だけ（hostAdmit が、使ったら消す）
-  if(play || !ghLinked()){ // 遊ぶ部屋：この端末を置き場所にして作る。作品の写しを、初めから入れておく
+  const pr = play ? pubRoomRepo() : null;
+  if((play || !ghLinked()) && !pr){ // 遊ぶ部屋：この端末を置き場所にして作る。作品の写しを、初めから入れておく
     try {
       const seed = playSeed(), put = (key, v) => localStorage.setItem(BASE + 'room-' + code + '-' + key, JSON.stringify(v));
       put('seed', { mine:TEST_BUILD && !CUSTOM, data:verPick(seed) });
@@ -10541,15 +10546,16 @@ async function roomCreate(play, want, pass){
     return;
   }
   try {
-    if(!ghReady()) throw 'no-repo';
+    if(!pr && !ghReady()) throw 'no-repo';
+    const rp = pr || { repo:ghRepo(), pat:ghPat() }, ghApi = (path, o = {}) => fetch('https://api.github.com/repos/' + rp.repo + '/contents/' + path + (o.method ? '' : '?t=' + Date.now()), { method:o.method || 'GET', body:o.body ? JSON.stringify({ ...JSON.parse(o.body), committer:GH_WHO, author:GH_WHO }) : undefined, headers:{ Authorization:'Bearer ' + rp.pat, Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28' } });
     if(want){ const g = await ghApi(repoBase(code) + 'room.json'); if(g.status !== 404) throw g.ok ? 'taken' : g.status; } // その番号の部屋が、もうある
-    const r = await ghApi(repoBase(code) + 'room.json', { method:'PUT', body:JSON.stringify({ message:'部屋 ' + code + ' を作る', content:b64(JSON.stringify({ v:3, host:DEV, open:true, gap:0, updated:Date.now() })) }) });
+    const r = await ghApi(repoBase(code) + 'room.json', { method:'PUT', body:JSON.stringify({ message:'部屋 ' + code + ' を作る', content:b64(JSON.stringify({ v:3, host:DEV, open:true, gap:0, updated:Date.now(), ...(pr ? { ro:true, pub:true } : {}) })) }) });
     if(!r.ok) throw r.status;
     for(const f of ['CLAUDE.md', 'AGENTS.md']) try { const g = await ghApi(f); if(g.status === 404) await ghApi(f, { method:'PUT', body:JSON.stringify({ message:'案内ファイルを作る', content:b64(GUIDE_MD) }) }); } catch(e){}
     try { localStorage.setItem(BASE + 'room-' + code + '-host-of', JSON.stringify(code)); } catch(e){}
-    LS.set('room-' + code + '-work', work); LS.set('room-' + code + '-room-repo', { repo:ghRepo(), pat:ghPat() });
+    LS.set('room-' + code + '-work', work); LS.set('room-' + code + '-room-repo', { repo:rp.repo, pat:pr ? '' : rp.pat }); // キー・ターミナルのトークンは写さない（使うときにターミナルから読む）
     passSet(); roomEnter(code);
-  } catch(e){ roomBusy = false; roomNote = e === 'taken' ?'部屋番号 ' + code + ' の部屋は、もうあります。AI に、別の番号でリンクを作り直してもらってください。' : e === 'no-repo' ? '先に、下の「部屋の置き場所」を入れてください。' : [401, 403, 404].includes(e) ? '部屋を作れませんでした。リポジトリの名前とトークンを確かめてください。' : '部屋を作成できませんでした。通信環境の良い場所で、もう一度お試しください。'; render(); }
+  } catch(e){ roomBusy = false; roomNote = e === 'taken' ?'部屋番号 ' + code + ' の部屋は、もうあります。AI に、別の番号でリンクを作り直してもらってください。' : e === 'no-repo' ? '先に、下の「部屋の置き場所」を入れてください。' : [401, 403, 404].includes(e) ? (pr ? '部屋を作れませんでした。キー・ターミナルに登録した作業用リポジトリとトークンを確かめてください。' : '部屋を作れませんでした。リポジトリの名前とトークンを確かめてください。') : '部屋を作成できませんでした。通信環境の良い場所で、もう一度お試しください。'; render(); }
 }
 async function roomJoin(text){
   const code = String(text || '').trim().toUpperCase();
@@ -10749,7 +10755,8 @@ function roomPanelHtml(){
       + '<p>招待された人は、登録なしで、招待リンクから入れます。</p>'
       + '<p>部屋では、あなたが今開いている作品「' + escText(workName(work)) + '」を、メンバー全員で遊びます。ほかの作品で部屋を作るときは、先にタイトル画面の［作品一覧］で、その作品を開きます。</p>' + (ghLinked() ? '<h3 style="margin-top:14px">遊ぶ部屋</h3>' : '') + '<p>相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。</p><p>あなたがゲームを閉じている間も、許可したメンバーの進行は共有されます。</p>'
       + '<button class="go" id="roomPlay">' + (ghLinked() ? '遊ぶ部屋を作る' : '部屋を作る') + '</button>'
-      + (ghLinked() ? '<h3 style="margin-top:20px">一緒に作る部屋</h3><p>メンバー全員が、部屋の作品を書き換えて、作業用リポジトリに保存できます。招待リンクに、作業用リポジトリへ書き込めるトークンが入ります。進行とチャット履歴は、作業用リポジトリに保存されます。ホストがゲームを閉じている間も、メンバーの進行は共有されます。</p><button class="go" id="roomNew">一緒に作る部屋を作る</button>' : '') + '</div>'
+      + (pubRoomRepo() ? '<p>部屋の記録（進行・通信・本のロック）は、キー・ターミナルに登録した作業用リポジトリ（' + escText(pubRoomRepo().repo) + '）に保存されます。ホストがゲームを閉じている間も、そのリポジトリのトークンを持つメンバーは、進めた分と通信を記録できます。リポジトリに案内ファイル（CLAUDE.md・AGENTS.md）がなければ、部屋を作るときに作ります。</p>' : '')
+      + (TEST_BUILD && ghLinked() ? '<h3 style="margin-top:20px">一緒に作る部屋</h3><p>メンバー全員が、部屋の作品を書き換えて、作業用リポジトリに保存できます。招待リンクに、作業用リポジトリへ書き込めるトークンが入ります。進行とチャット履歴は、作業用リポジトリに保存されます。ホストがゲームを閉じている間も、メンバーの進行は共有されます。</p><button class="go" id="roomNew">一緒に作る部屋を作る</button>' : '') + '</div>'
     + '<div class="step"><div class="n">招待された人</div><h3>部屋に入る</h3>'
       + '<p>招待リンクを受け取ったときは、リンクを開くだけで入れます。</p>'
       + '<input id="roomCode" placeholder="部屋番号（8文字）" maxlength="8" autocapitalize="characters" autocomplete="off"><button class="go" id="roomJoinBtn">この番号の部屋に入る</button></div>'
@@ -10768,13 +10775,13 @@ function roomPanelHtml(){
     + note
     + roomKeyHtml()
     + '<div class="step"><div class="n">呼び名</div><h3>みんなに見える名前</h3><input id="roomName" placeholder="呼び名（本名は入れない）" maxlength="30"></div>'
-    + (host ? '<div class="step"><div class="n">招待</div><h3>人を招待する</h3><p>' + (roomLocal() ? (isHost() ? '相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。' : '相手が部屋に入るには、ホストの許可が必要です。ホストが相手を許可できるのは、ホストがゲームを開いている間です。') : isHost() ? 'リンクには書き込み用トークンが含まれるため、参加させたい相手だけに渡してください（漏れた場合は GitHub でトークンを削除すると止められます）。' : '相手は、開くだけで入れます。部屋に入れたい人にだけ渡してください。') + '</p>'
+    + (host ? '<div class="step"><div class="n">招待</div><h3>人を招待する</h3><p>' + (viaHost() ? (isHost() ? '相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。' : '相手が部屋に入るには、ホストの許可が必要です。ホストが相手を許可できるのは、ホストがゲームを開いている間です。') : isHost() ? 'リンクには書き込み用トークンが含まれるため、参加させたい相手だけに渡してください（漏れた場合は GitHub でトークンを削除すると止められます）。' : '相手は、開くだけで入れます。部屋に入れたい人にだけ渡してください。') + '</p>'
       + '<button class="go" id="roomCopy">' + (Date.now() - copiedAt < 4000 ? '✔ コピーしました' : '招待リンクをコピー') + '</button>' + aiInviteHtml() + '</div>' : '')
     + '<div class="step"><div class="n">本</div><h3>担当する本</h3>'
       + openIds().map(c => { const o = own[c]; return '<div class="rowl"><span>' + CHARS[c].name + 'の本<small>' + (o ? ownerName(o) : 'まだ誰も') + '</small></span>'
         + (o ? (freeAsk === c && o.dev !== DEV ? '<button class="sm" data-freeyes="' + c + '">外す</button><button class="sm" id="freeNo">やめる</button>' : o.dev === DEV || host ? '<button class="sm" data-free="' + c + '"' + off + '>' + (o.dev === DEV ? '保存してロックを外す' : 'ロックを外す') + '</button>' : '') : roomOpen ? '<button class="sm" data-claim="' + c + '"' + off + '>ロックする</button>' : '') + '</div>' + (freeAsk === c && o && o.dev !== DEV ? '<p>' + ownerName(o) + 'は、' + CHARS[c].name + 'の本を進められなくなります。これまでの進行は、残ります。</p>' : '') + (o && o.dev === DEV && c === current && canDrop() ? '<div style="text-align:right;margin:0 0 10px"><button class="sm" id="roomDrop">保存せずにロックを外す</button></div>' : ''); }).join('')
       + (off ? '<p class="note">ホストとつながるまで、ロックの操作はできません。</p>' : '') + '<p style="margin-top:12px">進められるのは自分がロックした本だけです。ロック後、左上の「← 戻る」から本編へ戻ります。</p><p>ロックを外すと別の本に切り替えられ、外した本はほかのメンバーが続きから進められます（ゲームを閉じてもロックは維持されます）。</p></div>'
-    + (host ? '' : '<div class="step"><div class="n">招待</div><h3>人を招待する</h3><p>' + (roomLocal() ? (isHost() ? '相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。' : '相手が部屋に入るには、ホストの許可が必要です。ホストが相手を許可できるのは、ホストがゲームを開いている間です。') : isHost() ? 'リンクには書き込み用トークンが含まれるため、参加させたい相手だけに渡してください（漏れた場合は GitHub でトークンを削除すると止められます）。' : '相手は、開くだけで入れます。部屋に入れたい人にだけ渡してください。') + '</p>'
+    + (host ? '' : '<div class="step"><div class="n">招待</div><h3>人を招待する</h3><p>' + (viaHost() ? (isHost() ? '相手が招待リンクを開くと、あなたの画面の上に［許可する］が表示されます。［許可する］を押すと、相手が部屋に入ります。［許可する］が表示されるのは、あなたがゲームを開いている間です。' : '相手が部屋に入るには、ホストの許可が必要です。ホストが相手を許可できるのは、ホストがゲームを開いている間です。') : isHost() ? 'リンクには書き込み用トークンが含まれるため、参加させたい相手だけに渡してください（漏れた場合は GitHub でトークンを削除すると止められます）。' : '相手は、開くだけで入れます。部屋に入れたい人にだけ渡してください。') + '</p>'
       + '<button class="go" id="roomCopy">' + (Date.now() - copiedAt < 4000 ? '✔ コピーしました' : '招待リンクをコピー') + '</button>' + aiInviteHtml() + '</div>')
     + (roomLocal() ? roomWorksHtml(host) : '')
     + (host && roomLocal() ? '<div class="step"><div class="n">作品</div><p><label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="roomTakeSet" style="width:20px;height:20px;margin:3px 0 0;flex:none"' + (((repoSeen.files[repoBase() + 'room.json'] || {}).data || {}).take === true ? ' checked' : '') + '><span>メンバーが、この部屋の作品を作品一覧に追加するのを許可する</span></label></p></div>' : '')
@@ -11348,7 +11355,7 @@ function render(){
   on('aiRoomYes', () => { if(room){ try { localStorage.setItem(BASE + 'ai-room-go', JSON.stringify(aiRoomAsk)); } catch(e){} roomLeave(); return; } aiRoomMake(); });
   on('aiRoomNo', () => { aiRoomAsk = null; render(); });
   on('roomCopyAi', () => { navigator.clipboard.writeText(aiInviteText()).then(() => { copiedAiAt = Date.now(); setTimeout(() => { if(roomPanel && !typing()) render(); }, 4100); roomNote = 'AI に渡す文をコピーしました。パソコンの AI に貼ってください。'; render(); }, () => { roomNote = 'コピーできませんでした。'; render(); }); });
-  on('roomCopy', () => { navigator.clipboard.writeText(location.href.split('#')[0] + '#room=' + room + (roomLocal() ? '&l=1' : '&r=' + ghRepo() + '&k=' + ghPat())).then(() => { copiedAt = Date.now(); setTimeout(() => { if(roomPanel && !typing()) render(); }, 4100); roomNote = roomLocal() ? '招待リンクをコピーしました。部屋に入れたい人に渡してください。' : '招待リンクをコピーしました。このリンクには、リポジトリに書きこむためのトークンが入っています。部屋に入れたい人にだけ渡してください。'; render(); }, () => { roomNote = 'コピーできませんでした。部屋番号を伝えてください。'; render(); }); });
+  on('roomCopy', () => { navigator.clipboard.writeText(location.href.split('#')[0] + '#room=' + room + (viaHost() ? '&l=1' : '&r=' + ghRepo() + '&k=' + ghPat())).then(() => { copiedAt = Date.now(); setTimeout(() => { if(roomPanel && !typing()) render(); }, 4100); roomNote = viaHost() ? '招待リンクをコピーしました。部屋に入れたい人に渡してください。' : '招待リンクをコピーしました。このリンクには、リポジトリに書きこむためのトークンが入っています。部屋に入れたい人にだけ渡してください。'; render(); }, () => { roomNote = 'コピーできませんでした。部屋番号を伝えてください。'; render(); }); });
   on('soloPullBtn', () => (room ? roomPullNow() : soloPull(true)));
   on('chgbtn', () => { chgPanel = true; roomPanel = packPanel = linkPanel = bookPanel = false; menuOpen = false; render(); window.scrollTo(0, 0); });
   // メタゾンビ図鑑
