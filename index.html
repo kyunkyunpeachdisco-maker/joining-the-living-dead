@@ -292,8 +292,8 @@ select{-webkit-appearance:none;appearance:none;background-color:#0f1013;color:#e
 .fb input{font-size:16px;width:100%;box-sizing:border-box;background:#0f1013;color:#e8e2d2;border:1px solid #4a4436;border-radius:6px;padding:8px;margin:6px 0;font-family:inherit}
 .fb .note{border:1px solid #4a4436;border-radius:6px;padding:8px 10px;margin:8px 0;color:#e8e2d2}
 .fb a{color:#cfc7b4}
-.jump{display:flex;gap:8px;margin-top:24px;padding-top:16px;border-top:1px dashed var(--line);align-items:center}
-.jump label{font-size:13px;color:var(--dim);flex:none}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px;padding-top:16px;border-top:1px dashed var(--line);align-items:center}
+.jump label{font-size:13px;color:var(--dim);flex:0 0 100%}
 .jump input{flex:1;min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:16px}
 .jump button{flex:none;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px 14px;font-size:16px}
 .result{margin-top:24px;border:1px solid var(--gold);border-radius:8px;padding:12px 14px;font-size:15px;line-height:1.8}
@@ -613,7 +613,7 @@ const needMet = (n, self) => {
 };
 const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length > 0 || !!(room && store.get('own', {})[id]) || needMet(CHARS[id].need, id);
 const openIds = () => CHAR_IDS.filter(bookOpen);
-const APP_VERSION = 'v0.3.94';
+const APP_VERSION = 'v0.3.95';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
 const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '__BUILD__';
 const EMBED = /*EMBED*/null/*EMBED*/;
@@ -5988,7 +5988,7 @@ function linkPanelHtml(){
     + '</div>';
 }
 // 公開版は、リリースのたびに、版の番号つきの番地（v/<版>/）にも残してある。付けた追加分が、今と違う版に合わせて作ってあれば、その版の番地へ移る（原本が新しくなっても、追加分は、合わせた版の上で動き続ける）
-const HOW_SIZE = { 'how-make-1':[585, 1005], 'how-make-2':[585, 840], 'how-play-0':[585, 903], 'how-play-0-test':[585, 903], 'how-play-1':[585, 548], 'how-play-1-file':[585, 548], 'how-play-1-test':[585, 548], 'how-play-3':[585, 630] }; // 説明の写真の大きさ（icons/how-*.jpg。写真を撮り直したら、ここも直す）
+const HOW_SIZE = { 'how-make-1':[585, 1005], 'how-make-2':[585, 840], 'how-play-0':[585, 903], 'how-play-0-memo':[585, 903], 'how-play-0-test':[585, 903], 'how-play-1':[585, 548], 'how-play-1-file':[585, 548], 'how-play-1-test':[585, 548], 'how-play-3':[585, 630] }; // 説明の写真の大きさ（icons/how-*.jpg。写真を撮り直したら、ここも直す）
 const siteRoot = () => location.href.split('#')[0].split('?')[0].replace(/index\.html$/, '').replace(/\/v\/[^/]+\/$/, '/').replace(/\/test\/$/, '/');
 async function pinToBase(){
   const want = overlay.base && overlay.base.ver;
@@ -6169,6 +6169,8 @@ function sndSwitch(){
 // front：'title'（タイトル）・'menu'（本を選ぶ）・'how'（操作説明）・null（出さない）。自動の試し（webdriver）では、初めから出さない
 let front = room || aiRoomAsk || navigator.webdriver || LS.get('ended', null) || LS.get('kicked', null) ? null : 'title', howPage = 0, howBack = 'title', howKind = 'play', howEdit = false, howPick = null, howUnits = [], howKeep = 0;
 const hasProgress = () => { const w = loadWorld(); return !!w.lock || CHAR_IDS.some(id => (loadPlayer(id).history || []).length > 0); };
+// 部屋の外で、1人で遊んだ進行があるか（部屋の中から調べる）
+const soloGoing = () => { const id = LS.get(WORK_NOW, TEST_BUILD ? '' : 'base'); return CHAR_IDS.some(c => ((LS.get(workKey(id, 'player-' + c)) || {}).history || []).length > 0); };
 // 操作説明のページ。1ページに、1つのこと
 // 説明のページ。読む人の立場で、中身が変わる
 //   遊ぶ側：1人で遊ぶ人 ／ ホスト ／ 招待されて入った人
@@ -6258,7 +6260,7 @@ function howPages(kind){
         ['遊ぶ部屋で書き換えた内容を、自分の作品に反映する', '遊ぶ部屋で書き換えた内容は、ホストが［☰］→［部屋］→［部屋の管理］で［書き換えを取りこむ］を押すと、部屋を作るときに開いていた作品に反映されます。'],
       ], after:'※ メンバーが書き換えた内容は、編集提案として通信に並びます。編集提案の説明は、「通信」のページにあります。編集提案がいつ全員のゲームへ反映されるかは、ホストが［☰］→［部屋］→［部屋の管理］の「編集の反映ルール」で、［即時反映］［1人の承認で反映］［ホストの承認で反映］から選びます。<br>※ メンバーを部屋から外すときは、ホストが［☰］→［部屋］→［部屋の管理］で、外したいメンバーの［退出させる］を押します。' + (room && roomLocal() ? '' : (room ? '' : '一緒に作る部屋では、') + '外したメンバーは、前の招待リンクに入っているトークンで、作業用リポジトリに書き込めるままです。書き込みも止めるときは、［部屋の管理］の画面の［トークンを再発行］を押して、出てくる手順のとおりに、トークンを作り直します。部屋に残るメンバーには、新しい招待リンクを送ります。'), btn:['howPackBtn2', room ? '部屋の管理' : '部屋を作る'] },
       ...(room ? [] : [lockHow]),
-      { img:'how-make-2', full:true, t:'通信', lead:room ? '画面の右端の［通信］を押すと、通信が開きます。通信では、メンバーとメッセージをやり取りします。メンバーが書き換えた内容も、編集提案として通信に並びます。' : '画面の右端の［通信］を押すと、通信が開きます。部屋に入っていないとき、通信は、自分用のメモを書く所です。部屋に入っているとき、通信は、メンバーとメッセージをやり取りする所です。', legend:[B('新しいスレッド') + '：スレッドは、話題ごとのやり取りです。最初のメッセージを書いて［送る］を押すと、スレッドが始まります。最初のメッセージが、スレッドの名前になります。', B('スレッド') + '：スレッドを押すと、スレッドが開いて、メッセージを読んだり書いたりできます。', B('編集提案') + '：編集提案は、部屋のメンバーが書き換えた内容のうち、まだ全員のゲームに反映されていないものです。編集提案は、1件ずつスレッドになります。ホストが編集提案を開いて［採用する］を押すと、編集提案が全員のゲームへ反映されます。ホストが［即時反映］を選んだ部屋では、ホストがゲームを開いていると、編集提案がすぐ反映されます。ホストが［1人の承認で反映］を選んだ部屋では、書き換えた人のほかのメンバー1人が［賛成］を押すと、編集提案が反映されます。', B('採用待ち') + '：押すと、編集提案だけが並びます。'], after:'※ ' + (room ? '' : '部屋では、') + 'メッセージを書く所の左の［＋］を押して、［ファイルを添付］を押すと、500KB までのファイルを添付できます。<br>※ 自分が始めたスレッドを長押しすると、［名前を変更］と［削除］が出ます。パソコンでは、スレッドを右クリックします。編集提案のスレッドには、［削除］は出ません。' },
+      { img:'how-make-2', full:true, t:'通信', lead:room ? '画面の右端の［通信］を押すと、通信が開きます。通信では、メンバーとメッセージをやり取りします。メンバーが書き換えた内容も、編集提案として通信に並びます。' : (cmMemo() ? '部屋に入るか、作業用リポジトリを設定すると、画面の右端の［メモ］が［通信］に変わります。' : '画面の右端の［通信］を押すと、通信が開きます。部屋に入っていないとき、通信は、自分用のメモを書く所です。') + '部屋に入っているとき、通信は、メンバーとメッセージをやり取りする所です。', legend:[B('新しいスレッド') + '：スレッドは、話題ごとのやり取りです。最初のメッセージを書いて［送る］を押すと、スレッドが始まります。最初のメッセージが、スレッドの名前になります。', B('スレッド') + '：スレッドを押すと、スレッドが開いて、メッセージを読んだり書いたりできます。', B('編集提案') + '：編集提案は、部屋のメンバーが書き換えた内容のうち、まだ全員のゲームに反映されていないものです。編集提案は、1件ずつスレッドになります。ホストが編集提案を開いて［採用する］を押すと、編集提案が全員のゲームへ反映されます。ホストが［即時反映］を選んだ部屋では、ホストがゲームを開いていると、編集提案がすぐ反映されます。ホストが［1人の承認で反映］を選んだ部屋では、書き換えた人のほかのメンバー1人が［賛成］を押すと、編集提案が反映されます。', B('採用待ち') + '：押すと、編集提案だけが並びます。'], after:'※ ' + (room ? '' : '部屋では、') + 'メッセージを書く所の左の［＋］を押して、［ファイルを添付］を押すと、500KB までのファイルを添付できます。<br>※ 自分が始めたスレッドを長押しすると、［名前を変更］と［削除］が出ます。パソコンでは、スレッドを右クリックします。編集提案のスレッドには、［削除］は出ません。' },
       ...(room && roomLocal() ? [] : [mzHow, mzHow2]),
       ...(room && roomLocal() ? [] : [{ t:'AI に本文や選択肢を書かせる', text:'ゲームの本文や選択肢は、AI に書かせられます。AI は、ゲームには入っていません。Claude Code・Codex・Antigravity のように、GitHub のリポジトリを読み書きできる AI を、自分で使えるようにしておきます。AI が作業用リポジトリを読み書きできるようにする設定は、AI のサービスの側でします。設定のしかたは、AI ごとに違います。', list:[
         ['AI に直接頼む', 'AI のサービスで作業用リポジトリを開いて、書いてほしい内容を AI に伝えます。'],
@@ -6280,7 +6282,7 @@ function howPages(kind){
         ['ロックする本を替える', '本を読む画面の右上の［☰］→［本］で、［保存してロックを外す］を押します。次に、［☰］→［本］で読みたい本を選ぶと、［ロックする］と［ロックしない］が出ます。［ロックする］を押すと、選んだ本がロックされます。'],
         ['ロックしてから進めた分を取り消す', 'ロックしてから本を進めると、［☰］→［本］に［保存せずにロックを外す］が出ます。［保存せずにロックを外す］を押すと、ロックしてから選んだ選択肢が全部取り消されて、本のロックが外れます。'],
       ] },
-    { img:EMBED && !room ? 'how-play-0' : 'how-play-0-test', full:true, t:'画面の見かた', legend:[B('主人公の状態') + '：主人公の名前、本をロックしているかどうか、話の中の時刻・体力・持ち物が出ます。', B('☰') + '：押すと、メニューが開きます。', B('映像／地図') + '：［映像］を押すたびに、場面を映した監視カメラの映像が出たり隠れたりします。［地図］を押すと、街の地図か建物の見取り図が開きます。［地図］が出るのは、地図か見取り図のある場面です。', B('主人公') + '：監視カメラの映像に映っています。', ...(EMBED && !room ? [] : [B('通信') + (room ? '：押すと、通信が開きます。通信では、メンバーとメッセージをやり取りします。通信の使い方は、「通信」のページにあります。' : '：押すと、自分用のメモを書く画面が開きます。' + (TEST_BUILD ? '' : 'メモを書いて［送る］を押すと、メモが残ります。') + (opinionOk() ? '通信の一番上の［✉ ' + authorWho() + 'へ］を押すと、' + (PACK ? '遊んでいるゲームの制作者' : 'ゲームの作者') + 'へ、気になったことや直してほしいことを送る画面が開きます。' : '') + (TEST_BUILD ? '通信の使い方は、［☰］→［その他］→［作り方］にあります。' : ''))])] },
+    { img:EMBED && !room ? 'how-play-0' : cmMemo() ? 'how-play-0-memo' : 'how-play-0-test', full:true, t:'画面の見かた', legend:[B('主人公の状態') + '：主人公の名前、本をロックしているかどうか、話の中の時刻・体力・持ち物が出ます。', B('☰') + '：押すと、メニューが開きます。', B('映像／地図') + '：［映像］を押すたびに、場面を映した監視カメラの映像が出たり隠れたりします。［地図］を押すと、街の地図か建物の見取り図が開きます。［地図］が出るのは、地図か見取り図のある場面です。', B('主人公') + '：監視カメラの映像に映っています。', ...(EMBED && !room ? [] : [B(cmName()) + (room ? '：押すと、通信が開きます。通信では、メンバーとメッセージをやり取りします。通信の使い方は、「通信」のページにあります。' : '：押すと、自分用のメモを書く画面が開きます。' + (TEST_BUILD && !cmMemo() ? '' : 'メモを書いて［送る］を押すと、メモが残ります。') + (opinionOk() ? cmName() + 'の一番上の［✉ ' + authorWho() + 'へ］を押すと、' + (PACK ? '遊んでいるゲームの制作者' : 'ゲームの作者') + 'へ、気になったことや直してほしいことを送る画面が開きます。' : '') + (TEST_BUILD && !cmMemo() ? '通信の使い方は、［☰］→［その他］→［作り方］にあります。' : ''))])] },
     // メニュー：写真のタブの番号ごとに、中身を言う（［作る］は編集版だけ。部屋の中では、ロックは部屋の画面でする）
     { img:TEST_BUILD ? 'how-play-1-test' : EMBED ? 'how-play-1-file' : 'how-play-1', full:true, t:'メニュー', lead:'本を読む画面の右上の［☰］を押すと、メニューが開きます。上のタブを押すと、メニューの中身が替わります。', legend:[
       B('本') + (room ? '：読む本を選びます。' : '：読む本を選んだり、本のロックを外したりします。') + '選択肢を選んだあとは、［1つ前に戻す］も出ます。［1つ前に戻す］を押すと、選んだ選択肢が新しい順に並びます。選び直したい選択肢の［ここへ戻す］を押すと、本が、選ぶ前の場面に戻ります。' + (room ? '並ぶ選択肢は、新しいほうから10回分です。自分が選択肢を選んだあとにほかの本が進むと、本を、選ぶ前の場面に戻せません。' : '並ぶ選択肢は、新しいほうから' + UNDO_MAX + '回分です。'),
@@ -6332,7 +6334,7 @@ function frontHtml(){
       + (EMBED ? '' : '<button id="frRoomT">' + (TEST_BUILD ? 'みんなで遊ぶ・作る' : 'みんなで遊ぶ') + '<small>部屋を作る・招待された部屋に入る</small></button>')
       + (EMBED ? '' : '<button id="frPack">作品一覧<small>' + (TEST_BUILD ? '開く作品を替える・新しい作品を作る' : 'ほかの人の作品を開く・もとのゲームに戻る') + '</small></button>')
       + '<button id="frHow">遊び方</button>'
-      + (TEST_BUILD ? '<button id="frMake">作り方<small>書き換える・公開する・みんなで作る</small></button>' : '')
+      + (TEST_BUILD ? '<button id="frMake">作り方<small>書き換える・公開する・みんなで作る</small></button><button id="frSet">設定<small>リポジトリの設定</small></button>' : '')
       + '</div>'
       + (TEST_BUILD && !ghLinked() ? '<div class="fr-note"><b>リポジトリを作る</b><br>リポジトリを作って設定すると、書き換えた内容が、GitHub というサービスに自動で保存されます。リポジトリの説明は、上の［作り方］の2ページ目にあります。<div class="fr-btns" style="margin-top:10px"><button id="frLink">リポジトリの設定</button></div></div>' : '')
       + (EMBED ? '' : '<a class="fr-switch" href="' + siteRoot() + (TEST_BUILD ? '' : 'test/') + '">' + (TEST_BUILD ? '公開版へ' : '編集版へ') + '</a>')
@@ -6386,7 +6388,7 @@ function frontRender(){
   on('frRoom', () => { menuOpen = false; roomPanel = true; packPanel = linkPanel = bookPanel = false; screenBack = 'menu'; go(null); });
   on('frPack', () => { menuOpen = false; packMode = 'play'; packPanel = true; roomPanel = linkPanel = bookPanel = false; screenBack = 'title'; go(null); window.scrollTo(0, 0); });
   on('frRoomT', () => { menuOpen = false; roomPanel = true; packPanel = linkPanel = bookPanel = false; screenBack = 'title'; go(null); });
-  on('frLink', () => { menuOpen = false; linkPanel = true; packPanel = roomPanel = bookPanel = false; screenBack = 'title'; go(null); });
+  for(const id of ['frLink', 'frSet']) on(id, () => { menuOpen = false; linkPanel = true; packPanel = roomPanel = bookPanel = false; screenBack = 'title'; go(null); });
   on('frPrev', () => { howPage--; howPick = null; frontRender(); });
   on('frNext', () => { howPage++; howPick = null; frontRender(); });
   el.querySelectorAll('[data-frclose]').forEach(q => { q.onclick = () => { if(howEdit) unitFree('guide'); howEdit = false; howPick = null; go(howBack); }; });
@@ -8137,7 +8139,7 @@ function render(){
   if(!menuSets.some(x => x[0] === menuTab)) menuTab = menuSets[0][0];
   tabs.innerHTML = '<div class="mt" role="tablist">' + menuSets.map(([k, n]) => '<button role="tab" data-mtab="' + k + '"' + (k === menuTab ? ' class="on" aria-selected="true"' : '') + '>' + n + '</button>').join('') + '</div>'
     + '<div class="ml">' + menuSets.find(x => x[0] === menuTab)[2] + '</div>'
-    + (TEST_BUILD ? '' : `<div style="font-size:11px;color:#6a6458;text-align:right;padding-top:6px">${APP_VERSION}</div>`); // 編集版では出さない（どの版かは、意見を送るときに自動で付く）
+    + `<div style="font-size:11px;color:#6a6458;text-align:right;padding-top:6px">${TEST_BUILD ? BUILD : APP_VERSION}</div>`;
   const lkReal = room ? null : realIO(() => loadWorld().lock), lkOn = room ? mine(current) : lkReal === current;
   // ロックの状態は、上の帯の札に出す。本文の前後に、状態の箱を並べない（ユーザー「全パラグラフの文より前にロック状態とターゲットが表示されるのは微妙」「UIの問題」、2026-11-26）
   const tryOn = trialOn() && !trial.prov, other = room ? own[current] : null;
@@ -8225,6 +8227,7 @@ function render(){
     drawerHtml = mzQuestHtml(s) + drawerHtml; // 追っているメタゾンビは、地図の上に出す
   }
   if(!resOn) html += resultHtml();
+  if(room && histIndex === null && !histLen && (!own[current] || mine(current)) && soloGoing()) html = '<div class="lockbar"><span><b>1人で遊んだときの進行は、部屋の進行とは別に、残っています。</b>部屋を出て、タイトル画面の［つづきから］を押すと、1人で遊んだときの続きから始まります。</span></div>' + html; // 部屋では本が最初の場面から始まり、進行が消えたように見えたので（#104）
   if(room && roomNote && !roomPanel) html = '<div class="fb panel"><div class="note">' + roomNote + '</div></div>' + html;
   // ☰ から開く画面は、遊ぶ画面には差しこまず、別の画面（#screen）に出す
   if(chgPanel && (roomPanel || packPanel || linkPanel || bookPanel)) chgPanel = false;
@@ -8635,6 +8638,8 @@ function tallyResult(){
 }
 // ===== 通信（部屋の話す画面）=====
 // 話1つと、その返信が、1つのスレッド。一覧 → 開く → 書く。いつも画面いっぱいに開く
+// 部屋の外で、自分用のメモだけを書く画面のときは［メモ］、ほかの人やメタゾンビの書きこみが並ぶときは［通信］（#104）
+const cmMemo = () => !room && !mzOn() && !mzPub(), cmName = () => (cmMemo() ? 'メモ' : '通信');
 let cmOld = false, cmMemoLoaded = false; // cmOld：通信の「作者へ」の行を開いている（公開版。部屋の中でも、自分にだけ出る）
 // 送り先：もとのゲームなら公開版のリポジトリ、リンクで配られた版なら、その版のリポジトリ（書き換えた人）。
 // HTML で書き出した版は、送り先がないので出さない。トークン付きのリンクで配られた非公開の版も、受け取った人は Issue を書けないので出さない
@@ -8977,7 +8982,7 @@ function cmListHtml(){
   const hit = h => { const p = cmPlain(h.text) || String(h.text), i = p.toLowerCase().indexOf(q), s = Math.max(0, i - 12), mark = i < 0 ? escText(p.slice(0, 60)) : (s ? '…' : '') + escText(p.slice(s, i)) + '<b class="cm-hl">' + escText(p.slice(i, i + q.length)) + '</b>' + escText(p.slice(i + q.length, i + q.length + 50));
     return '<button class="cm-row" data-hit="' + h.id + '"><span class="x"><span class="t">' + escText(cmTitle(h.it)) + '</span><span class="s">' + escText(h.by) + '：' + mark + '</span></span><span class="w">' + cmTime(h.o) + '</span></button>'; };
   const hits = q ? cmHits(q, ft) : null, clrBtn = ft ? '<p style="padding:0 14px 12px"><button id="cmFlClr3" class="cm-flclr">絞り込みを全部外す</button></p>' : ''; // 探す言葉と、絞り込みは、同時に効く（Gitea・Boards と同じ）
-  return '<div class="cm"><div class="cm-top"><b>通信</b><span>' + escText(here.join('、') || '') + '</span><button id="cmClose">× 閉じる</button></div>'
+  return '<div class="cm"><div class="cm-top"><b>' + cmName() + '</b><span>' + escText(here.join('、') || '') + '</span><button id="cmClose">× 閉じる</button></div>'
     + '<input id="fbFind" class="cm-find" placeholder="' + (room ? '書きこみを探す' : 'メモを探す') + '" maxlength="40">'
     + (chips.length && !q ? '<div class="cm-chips cm-chips2"><div class="cm-cs">' + chips.map(([v, n, c]) => '<button data-cmf="' + v + '"' + (chipOn(v) ? ' class="on"' : '') + '>' + n + (c ? '　' + c : '') + '</button>').join('') + '</div>' + (room ? '<button id="cmAllRead" class="cm-allread"' + (list.some(unread) ? '' : ' disabled') + '>全部既読</button>' : '') + '</div>' : '')
     + cmFlBarHtml(q ? null : list.length)
@@ -8993,7 +8998,7 @@ function cmListHtml(){
 // 「作者へ」の画面：書いて［送る］を押すと、送り先のリポジトリの GitHub の投稿の画面を開く。書いたものの控えは、この端末に残す
 function authorHtml(){
   const sent = store.get('opinion-sent', []).filter(x => x && x.repo === opinionRepo()).slice(-20).reverse();
-  return '<div class="cm"><div class="cm-top"><button id="cmAuthorBack">‹ 通信へ戻る</button><b>' + authorWho() + 'へ</b><span></span><button id="cmClose">× 閉じる</button></div>'
+  return '<div class="cm"><div class="cm-top"><button id="cmAuthorBack">‹ ' + cmName() + 'へ戻る</button><b>' + authorWho() + 'へ</b><span></span><button id="cmClose">× 閉じる</button></div>'
     + '<div class="cm-list" style="padding:0 14px"><p>' + authorWho() + 'に、気になったことや、直してほしいことを送れます。書いたものには、読んでいる場面の番号が付きます。</p><p>いちばん下に書いて［送る］を押すと、GitHub の投稿の画面が開きます。GitHub のアカウントでログインして、投稿のボタンを押すと、書いたものが届きます。GitHub のアカウントがないと、送れません。</p>'
     + (sent.length ? '<p class="who" style="margin-top:14px">これまでに書いたもの</p>' + sent.map(x => '<p style="margin:6px 0 10px"><span class="who">' + cmTime(x.at) + '　' + escText(x.name || '') + ' ' + escText(String(x.para || '')) + '</span><br>' + escText(x.text) + '</p>').join('') : '')
     + '</div>'
@@ -9319,7 +9324,7 @@ function cmFollowUnread(){
 }
 function chatBadge(){
   const tab = document.getElementById('fbTab');
-  if(!room && !mzOn() && !mzPub()){ if(tab) tab.innerHTML = '通信'; return 0; }
+  if(cmMemo()){ if(tab) tab.innerHTML = cmName(); return 0; }
   const un = cmFollowUnread(), n = un.length;
   if(tab){ const n0 = (un.some(x => x[2].at) ? '@' : '') + (n || ''); tab.innerHTML = '通信' + (n0 ? '<i class="tabn">' + n0 + '</i>' : ''); }
   document.title = (n ? '(' + n + ') ' : '') + PAGE_TITLE;
@@ -12029,7 +12034,7 @@ function decorateForEdit(mode){
     const sk = draftShown && draftShown.key === key && draftShown.scene;
     const hid = [...(sk ? shownOf(sk).add.map(a => [a, sk + '>' + a.id]) : []), ...d.add.map(a => [a, key + '>' + a.id]), ...shownOf(anyKey()).add.map(a => [a, anyKey() + '>' + a.id])].filter(([a]) => a.fx && a.fx.hide);
     const jb = document.createElement('div'); jb.className = 'jump';
-    jb.innerHTML = '<label>番号を打ちこむ</label><input type="text" inputmode="numeric" maxlength="12" placeholder="番号"><button>進む</button>';
+    jb.innerHTML = '<label>鍵の番号など、話の中で見つけた番号を打ちこむ</label><input type="text" inputmode="numeric" maxlength="12" placeholder="番号"><button>進む</button>';
     jb.querySelector('button').onclick = () => {
       const n = jb.querySelector('input').value.replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 65248)).replace(/[^0-9]/g, '');
       if(!n) return;
