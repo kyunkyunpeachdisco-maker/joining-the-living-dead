@@ -615,7 +615,7 @@ const bookOpen = id => !CHARS[id].need || (loadPlayer(id).history || []).length 
 const openIds = () => CHAR_IDS.filter(bookOpen);
 const APP_VERSION = '__APP_VERSION__';
 // テスト用の版（リリースで版の番号が入っていないもの）だけ、意見を書く欄を出す
-const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 v0.3.95　2026-12-12 03:13 69d585b';
+const TEST_BUILD = APP_VERSION.startsWith('__'), BUILD = '編集版 v0.3.95 より後　2026-12-29 05:12 2e4c39d';
 const EMBED = /*EMBED*/null/*EMBED*/;
 const GAME_REPO = 'kyunkyunpeachdisco-maker/joining-the-living-dead', FEEDBACK_KINDS = ['文章', '選択肢', '不具合', '追加の案', 'その他'];
 const BOOKS = {};
@@ -671,9 +671,11 @@ let room = (() => {
     // 公開された作品のリンク：棚に足して、開く（今の作品は、そのまま残る）。部屋に入っていれば、部屋から出る
     if(pk && !m && !EMBED){ work = shelfPack(pk[1], pt ? pt[1] : ''); LS.set(WORK_NOW, work); LS.del('room'); history.replaceState(null, '', location.pathname + location.search); }
     // 招待リンクのリポジトリとトークンは、その部屋の中だけで使う（部屋の外の、自分のリポジトリの設定には入れない）
+    // 鍵の入っていない招待リンク（ホストがキー・ターミナルの GitHub 連携で書いている部屋）：リポジトリだけ覚える。書くのは、共同編集者に招待された人が、自分のキー・ターミナルの連携で
+    if(m && r && !k && localStorage.getItem(BASE + 'room-' + m[1] + '-room-repo') === null) localStorage.setItem(BASE + 'room-' + m[1] + '-room-repo', JSON.stringify({ repo:r[1], pat:'' }));
     if(m && r && k){ localStorage.setItem(BASE + 'room-' + m[1] + '-room-repo', JSON.stringify({ repo:r[1], pat:k[1] })); if(localStorage.getItem(BASE + 'gh-repo') === JSON.stringify(r[1]) && localStorage.getItem(BASE + 'room-' + m[1] + '-host-of') === null) localStorage.setItem(BASE + 'gh-pat', JSON.stringify(k[1])); }
     if(m && /[#&]l=1/.test(location.hash)) localStorage.setItem(BASE + 'room-local', JSON.stringify(m[1]));
-    else if(m && r && k && localStorage.getItem(BASE + 'room-local') === JSON.stringify(m[1])) localStorage.removeItem(BASE + 'room-local'); // 前に番号だけで入った端末が、招待リンクを開き直した。消さないと、リポジトリにつながらないままになる
+    else if(m && r && localStorage.getItem(BASE + 'room-local') === JSON.stringify(m[1])) localStorage.removeItem(BASE + 'room-local'); // 前に番号だけで入った端末が、招待リンクを開き直した。消さないと、リポジトリにつながらないままになる
     { const ps = location.hash.match(/[#&]pass=([A-Za-z0-9]{16,40})/); if(m && ps) localStorage.setItem(BASE + 'room-' + m[1] + '-pass', JSON.stringify(ps[1])); }
     if(m){ localStorage.setItem(BASE + 'room', JSON.stringify(m[1])); if(!/invite=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); }
     return JSON.parse(localStorage.getItem(BASE + 'room') || 'null');
@@ -11358,7 +11360,8 @@ function render(){
   on('aiRoomYes', () => { if(room){ try { localStorage.setItem(BASE + 'ai-room-go', JSON.stringify(aiRoomAsk)); } catch(e){} roomLeave(); return; } aiRoomMake(); });
   on('aiRoomNo', () => { aiRoomAsk = null; render(); });
   on('roomCopyAi', () => { navigator.clipboard.writeText(aiInviteText()).then(() => { copiedAiAt = Date.now(); setTimeout(() => { if(roomPanel && !typing()) render(); }, 4100); roomNote = 'AI に渡す文をコピーしました。パソコンの AI に貼ってください。'; render(); }, () => { roomNote = 'コピーできませんでした。'; render(); }); });
-  on('roomCopy', () => { navigator.clipboard.writeText(location.href.split('#')[0] + '#room=' + room + (viaHost() ? '&l=1' : '&r=' + ghRepo() + '&k=' + ghPat())).then(() => { copiedAt = Date.now(); setTimeout(() => { if(roomPanel && !typing()) render(); }, 4100); roomNote = viaHost() ? '招待リンクをコピーしました。部屋に入れたい人に渡してください。' : '招待リンクをコピーしました。このリンクには、リポジトリに書きこむためのトークンが入っています。部屋に入れたい人にだけ渡してください。'; render(); }, () => { roomNote = 'コピーできませんでした。部屋番号を伝えてください。'; render(); }); });
+  // キー・ターミナルの GitHub 連携の鍵は、選んだリポジトリ全部に効くので、招待リンクに入れない。一緒に作る人は、共同編集者として自分の連携で書く
+  on('roomCopy', () => { const ki = viaHost() ? null : kgRoomInfo(ghRepo()), noKey = !!ki && ki.via === 'link'; navigator.clipboard.writeText(location.href.split('#')[0] + '#room=' + room + (viaHost() ? '&l=1' : '&r=' + ghRepo() + (noKey ? '' : '&k=' + ghPat()))).then(() => { copiedAt = Date.now(); setTimeout(() => { if(roomPanel && !typing()) render(); }, 4100); roomNote = viaHost() ? '招待リンクをコピーしました。部屋に入れたい人に渡してください。' : noKey ? '招待リンクをコピーしました。このリンクに鍵は入っていません。一緒に作る人は、GitHub でこのリポジトリの共同編集者に招待し、その人のキー・ターミナルで GitHub 連携をして、このリポジトリを選んでもらってください。' : '招待リンクをコピーしました。このリンクには、リポジトリに書きこむためのトークンが入っています。部屋に入れたい人にだけ渡してください。'; render(); }, () => { roomNote = 'コピーできませんでした。部屋番号を伝えてください。'; render(); }); });
   on('soloPullBtn', () => (room ? roomPullNow() : soloPull(true)));
   on('chgbtn', () => { chgPanel = true; roomPanel = packPanel = linkPanel = bookPanel = false; menuOpen = false; render(); window.scrollTo(0, 0); });
   // メタゾンビ図鑑
@@ -11511,6 +11514,8 @@ function tallyResult(){
 // 話1つと、その返信が、1つのスレッド。一覧 → 開く → 書く。いつも画面いっぱいに開く
 // 部屋の外で、自分用のメモだけを書く画面のときは［メモ］、ほかの人やメタゾンビの書きこみが並ぶときは［通信］（#104）
 const cmMemo = () => !room && !mzOn() && !mzPub(), cmName = () => (cmMemo() ? 'メモ' : '通信');
+// 開いた画面の見出し：［通信］を開いた画面の名前は「リビングチャット（LC）」（ユーザー、2026-12-29）。右端のつまみは［通信］のまま。［メモ］の画面は［メモ］のまま
+const cmHead = () => (cmMemo() ? cmName() : 'リビングチャット（LC）');
 let cmOld = false, cmMemoLoaded = false; // cmOld：通信の「作者へ」の行を開いている（公開版。部屋の中でも、自分にだけ出る）
 // 送り先：もとのゲームなら公開版のリポジトリ、リンクで配られた版なら、その版のリポジトリ（書き換えた人）。
 // HTML で書き出した版は、送り先がないので出さない。トークン付きのリンクで配られた非公開の版も、受け取った人は Issue を書けないので出さない
@@ -11853,7 +11858,7 @@ function cmListHtml(){
   const hit = h => { const p = cmPlain(h.text) || String(h.text), i = p.toLowerCase().indexOf(q), s = Math.max(0, i - 12), mark = i < 0 ? escText(p.slice(0, 60)) : (s ? '…' : '') + escText(p.slice(s, i)) + '<b class="cm-hl">' + escText(p.slice(i, i + q.length)) + '</b>' + escText(p.slice(i + q.length, i + q.length + 50));
     return '<button class="cm-row" data-hit="' + h.id + '"><span class="x"><span class="t">' + escText(cmTitle(h.it)) + '</span><span class="s">' + escText(h.by) + '：' + mark + '</span></span><span class="w">' + cmTime(h.o) + '</span></button>'; };
   const hits = q ? cmHits(q, ft) : null, clrBtn = ft ? '<p style="padding:0 14px 12px"><button id="cmFlClr3" class="cm-flclr">絞り込みを全部外す</button></p>' : ''; // 探す言葉と、絞り込みは、同時に効く（Gitea・Boards と同じ）
-  return '<div class="cm"><div class="cm-top"><b>' + cmName() + '</b><span>' + escText(here.join('、') || '') + '</span><button id="cmClose">× 閉じる</button></div>'
+  return '<div class="cm"><div class="cm-top"><b>' + cmHead() + '</b><span>' + escText(here.join('、') || '') + '</span><button id="cmClose">× 閉じる</button></div>'
     + '<input id="fbFind" class="cm-find" placeholder="' + (room ? '書きこみを探す' : 'メモを探す') + '" maxlength="40">'
     + (chips.length && !q ? '<div class="cm-chips cm-chips2"><div class="cm-cs">' + chips.map(([v, n, c]) => '<button data-cmf="' + v + '"' + (chipOn(v) ? ' class="on"' : '') + '>' + n + (c ? '　' + c : '') + '</button>').join('') + '</div>' + (room ? '<button id="cmAllRead" class="cm-allread"' + (list.some(unread) ? '' : ' disabled') + '>全部既読</button>' : '') + '</div>' : '')
     + cmFlBarHtml(q ? null : list.length)
