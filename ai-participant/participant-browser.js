@@ -168,7 +168,7 @@ const SCAN = () => {
     if(q.cmd === 'wait'){
       const until = Date.now() + (+a[0] || 600) * 1000, base = sig; let how = '（変わりなし）'; cut = false;
       // --chat：通信に新しい書きこみが来たとき（と、止まっていた本が先へ進めるようになったとき）だけ起きる。ほかの人の本が進んだだけでは起きない
-      const chatOf = v => { const open = v.list.some(x => x.label === '× 閉じる' || x.label === '‹ 一覧') && /^通信/.test(v.text); return { n:+((/^\((\d+)\)/.exec(v.title) || [])[1] || 0), at:v.list.some(x => /^通信 ?@/.test(x.label)), open, text:open ? v.text : '', stop:/先へは進めません/.test(v.text) }; };
+      const chatOf = v => { const open = v.list.some(x => x.label === '× 閉じる' || x.label === '‹ 一覧') && /^(通信|Living Chat)/.test(v.text); /* 開いた画面の見出しと、右端のつまみ。前の版のゲームでは、どちらも「通信」 */ return { n:+((/^\((\d+)\)/.exec(v.title) || [])[1] || 0), at:v.list.some(x => /^(通信|LC) ?@/.test(x.label)), open, text:open ? v.text : '', stop:/先へは進めません/.test(v.text) }; };
       const c0 = q.chat || q.call ? chatOf(seen || await scan()) : null;
       // 通信を待っている間は、部屋のメンバーの一覧に「呼ばれたら答えます」と出るよう、ゲームに印を付け直す（30分で切れる。#118）
       const mark = () => (q.chat || q.call) && page.evaluate(() => window.jtldCallWatch && window.jtldCallWatch(1800)).catch(() => {});
@@ -187,7 +187,7 @@ const SCAN = () => {
         if(q.call){ const c = chatOf(v); if(c.at && (!c0.at || c.n > c0.n)){ await settle(); how = '（呼ばれた）'; break; } c0.at = c.at; c0.n = Math.min(c0.n, c.n); continue; }
         if(c0){
           const c = chatOf(v);
-          if(c.n > c0.n || (c.at && !c0.at) || (c.open && c0.open && c.text !== c0.text)){ await settle(); how = '（通信に、新しい書きこみが来た）'; break; }
+          if(c.n > c0.n || (c.at && !c0.at) || (c.open && c0.open && c.text !== c0.text)){ await settle(); how = '（Living Chat に、新しい書きこみが来た）'; break; }
           if(c0.stop && !c.stop){ await settle(); how = '（止まっていた本が、先へ進めるようになった）'; break; }
           c0.n = Math.min(c0.n, c.n); // 読んで減った分は、数え直す
         } else if(sigOf(v) !== base){ await settle(); how = '（画面が変わった）'; break; }
